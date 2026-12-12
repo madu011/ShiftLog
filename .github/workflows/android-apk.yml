@@ -39,6 +39,12 @@ jobs:
       - name: Generate Android project
         run: npx cap add android
 
+      - name: Generate launcher icons and splash screen
+        run: |
+          python3 -m venv .icon-venv
+          .icon-venv/bin/pip install --disable-pip-version-check pillow cairosvg
+          .icon-venv/bin/python tools/generate_android_icons.py
+
       - name: Sync native Android project
         run: npx cap sync android
 
