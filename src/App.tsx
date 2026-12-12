@@ -88,11 +88,14 @@ export default function App(){
   if(!Capacitor.isNativePlatform())return;
   let active=true;
   const syncSystemBars=async()=>{
+   // Android 15+ enforces edge-to-edge. Keep the WebView behind the status bar
+   // and reserve its measured height in CSS so content never sits underneath it.
+   try{await StatusBar.setOverlaysWebView({overlay:true});}catch{}
    try{await StatusBar.setStyle({style:StatusBarStyle.Dark});}catch{}
-   try{await StatusBar.setBackgroundColor({color:"#090a0f"});}catch{}
    try{
     const info=await StatusBar.getInfo();
-    if(active)document.documentElement.style.setProperty("--statusbar-inset",info.overlays?`${Math.max(info.height||24,24)}px`:"0px");
+    const inset=Math.max(info.height||24,24);
+    if(active)document.documentElement.style.setProperty("--statusbar-inset",`${inset}px`);
    }catch{if(active)document.documentElement.style.setProperty("--statusbar-inset","24px");}
   };
   void syncSystemBars();
