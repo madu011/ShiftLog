@@ -64,13 +64,13 @@ Workflow page: https://github.com/madu011/ShiftLog/actions
 
 ## Updates
 
-The Backup screen's **Check for updates** button opens the official GitHub Releases page. Download the newer APK and approve the Android installer to update the app.
+The **Backup → App updates** panel checks GitHub Releases automatically when the app opens. When a newer version is published, it displays the version and APK size. Select **Download update** to download the APK inside the app; the screen shows download progress and verifies the downloaded file size and GitHub SHA-256 digest before making the installer available. Select **Install update** to open Android's package installer and approve the update.
 
-Android requires APKs to be signed with the same signing certificate to update an existing installation without uninstalling. The current CI build creates a debug APK for testing. Before distributing public production updates, configure a private release-signing key in GitHub Actions secrets and use it for every release. Do not publish the private release keystore or its passwords in this repository.
+Android always requires user confirmation before an APK update can be installed. The updater does not change or delete the app's saved work records, settings, or branches. Android preserves that local data when it accepts the APK as an update to the same package signed with the same certificate.
 
-An APK update must be approved by the user through Android's package installer; Android does not allow an ordinary app to silently install its own update.
+**Important beta-signing note:** this CI workflow currently creates debug/test-signed APKs. Android only permits an in-place update when the APK signing certificate matches the installed app. GitHub-hosted runners may generate different debug certificates, so a later beta may be rejected as incompatible. The updater cannot bypass Android's signature check. Export a JSON backup before testing a new beta, and do not uninstall the existing app unless you have confirmed that the backup is safely saved. Reliable long-term updates require one permanent private release-signing key stored in GitHub Actions Secrets; never commit that key or its password to this repository.
 
-Beta APKs are debug-signed for testing. Different CI runs may use different debug certificates, so installing a later beta over an earlier one may require uninstalling the old beta first. Export a JSON backup before uninstalling. A production release needs a private signing key stored in GitHub Actions Secrets; never commit that key to the repository.
+Older app builds only open the Releases page and do not include the in-app downloader. Upgrade to the first build containing this updater once; subsequent update checks and APK downloads can be done from inside ShiftLog.
 
 
 ## Android app branding

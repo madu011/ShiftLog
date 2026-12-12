@@ -1,5 +1,4 @@
 import {useEffect,useMemo,useRef,useState} from "react";
-import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
 import { StatusBar, Style as StatusBarStyle } from "@capacitor/status-bar";
 import {Activity,AlarmClock,CalendarDays,Check,ChevronLeft,ChevronRight,Clock3,CloudUpload,Download,FileJson,FileSpreadsheet,FileText,Pencil,Plus,Settings2,ShieldCheck,Store,Trash2,Upload,UserRound,X} from "lucide-react";
@@ -9,6 +8,7 @@ import autoTable from "jspdf-autotable";
 import * as XLSX from "xlsx";
 import type {AppData,Branch,DayRecord,DayType,WorkShiftEntry} from "./types";
 import {createStarterData,dateLabel,downloadText,durationMinutes,formatTime,hoursLabel,loadData,saveData,validateAppData} from "./storage";
+import {APP_VERSION,checkLatestAppUpdate,downloadAppUpdate,installDownloadedUpdate,isNewerAppVersion,type AppUpdate} from "./update";
 
 type Page="calendar"|"reports"|"configure"|"backup";
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
@@ -22,6 +22,7 @@ const overtime=(r:DayRecord)=>Math.max(0,minutes(r)-standardMinutes(r));
 const extraChoices=Array.from({length:49},(_,i)=>i*15);
 const weekdayNamesMonday=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 const weekdayNamesSunday=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const formatBytes=(bytes:number)=>bytes>=1024*1024?(bytes/(1024*1024)).toFixed(1)+" MB":Math.max(1,Math.round(bytes/1024))+" KB";
 
 export default function App(){
  const [data,setData]=useState<AppData>(()=>loadData());
@@ -39,7 +40,49 @@ export default function App(){
  const [notice,setNotice]=useState("");
  const [pendingImport,setPendingImport]=useState<AppData|null>(null);
  const fileRef=useRef<HTMLInputElement>(null);
- const checkForUpdates=()=>Browser.open({url:"https://github.com/madu011/ShiftLog/releases"});
+ type UpdateStatus="checking"|"available"|"downloading"|"downloaded"|"upToDate"|"error";
+ const [updateStatus,setUpdateStatus]=useState<UpdateStatus>("checking");
+ const [availableUpdate,setAvailableUpdate]=useState<AppUpdate|null>(null);
+ const [updateProgress,setUpdateProgress]=useState(0);
+ const [downloadedUpdateUri,setDownloadedUpdateUri]=useState<string|null>(null);
+ const [updateError,setUpdateError]=useState("");
+ const checkForUpdates=async()=>{
+  setUpdateStatus("checking");setUpdateError("");setDownloadedUpdateUri(null);setAvailableUpdate(null);
+  try{
+   const latest=await checkLatestAppUpdate();
+   if(!latest)throw new Error("No Android APK release is available yet.");
+   setAvailableUpdate(latest);
+   setUpdateStatus(isNewerAppVersion(latest.tagName,APP_VERSION)?"available":"upToDate");
+  }catch(error){
+   setUpdateStatus("error");
+   setUpdateError(error instanceof Error?error.message:"Could not check for updates. Check your internet connection and try again.");
+  }
+ };
+ const downloadUpdate=async()=>{
+  if(!availableUpdate)return;
+  setUpdateStatus("downloading");setUpdateProgress(0);setUpdateError("");
+  try{
+   const uri=await downloadAppUpdate(availableUpdate,setUpdateProgress);
+   setDownloadedUpdateUri(uri);setUpdateProgress(100);setUpdateStatus("downloaded");
+  }catch(error){
+   setUpdateStatus("error");
+   setUpdateError(error instanceof Error?error.message:"The update could not be downloaded or verified. Please try again.");
+  }
+ };
+ const installUpdate=async()=>{
+  if(!downloadedUpdateUri)return;
+  try{await installDownloadedUpdate(downloadedUpdateUri);}
+  catch(error){
+   setUpdateStatus("error");
+   setUpdateError(error instanceof Error?error.message:"Android could not open the installer. Check the app's permission to install unknown apps.");
+  }
+ };
+ const handleUpdateAction=()=>{
+  if(updateStatus==="available")void downloadUpdate();
+  else if(updateStatus==="downloaded")void installUpdate();
+  else void checkForUpdates();
+ };
+ useEffect(()=>{void checkForUpdates();},[]);
  useEffect(()=>{saveData(data);},[data]);
  useEffect(()=>{
   if(!Capacitor.isNativePlatform())return;
@@ -424,13 +467,22 @@ export default function App(){
    <div className="backup-card"><div className="backup-illustration"><CloudUpload size={34}/></div><h2>Save a backup</h2><p className="muted">Create one JSON file containing your profile, branches, shift templates and saved day records.</p><button className="btn btn-primary wide" onClick={makeBackup}><Download size={17}/>Export JSON backup</button><div className="tip"><CloudUpload size={16}/><span>On Android, choose Google Drive in the share panel to save your JSON backup to Drive.</span></div></div>
    <div className="backup-card"><div className="backup-illustration blue"><Upload size={34}/></div><h2>Restore a backup</h2><p className="muted">Choose a ShiftLog JSON file from your phone or a connected file provider such as Google Drive.</p><button className="btn btn-secondary wide" onClick={()=>fileRef.current?.click()}><Upload size={17}/>Select JSON file</button><input ref={fileRef} hidden type="file" accept=".json,application/json" onChange={e=>readBackup(e.target.files?.[0])}/><div className="tip warning"><ShieldCheck size={16}/><span>Restoring replaces current app data. Export a backup first if you need to keep existing records.</span></div></div>
    <div className="data-summary"><span>Saved work records<b>{data.records.filter(r=>r.type==="work").length}</b></span><span>Branches<b>{data.branches.length}</b></span><span>Storage<b>On this device</b></span></div>
-   <div className="backup-card"><div className="backup-illustration"><Download size={34}/></div><h2>App updates</h2><p className="muted">Check the official ShiftLog GitHub releases for the latest Android APK.</p><button className="btn btn-secondary wide" onClick={()=>checkForUpdates()}><Download size={17}/>Check for updates</button></div>
+   <div className="backup-card"><div className="backup-illustration"><Download size={34}/></div><h2>App updates</h2><p className="muted">ShiftLog checks for new versions automatically. Download and verify an update here, then confirm installation in Android.</p>
+    {updateStatus==="checking"&&<p className="update-message">Checking for the latest version…</p>}
+    {availableUpdate&&<div className="update-details"><strong>{availableUpdate.name||availableUpdate.tagName}</strong><span>{availableUpdate.tagName} · {formatBytes(availableUpdate.assetSize)}</span><small>Published {new Date(availableUpdate.publishedAt).toLocaleDateString()}</small></div>}
+    {updateStatus==="available"&&<p className="update-message update-ok">A newer version is available.</p>}
+    {updateStatus==="upToDate"&&<p className="update-message update-ok">You're using the latest version ({APP_VERSION}).</p>}
+    {updateStatus==="downloading"&&<div className="update-progress"><div className="update-progress-label"><span>Downloading APK</span><b>{updateProgress}%</b></div><div className="update-progress-track"><span style={{width:updateProgress+"%"}}/></div></div>}
+    {updateStatus==="downloaded"&&<p className="update-message update-ok">Download complete. The APK passed its size and SHA-256 checks. Continue to the Android installer.</p>}
+    {updateStatus==="error"&&<p className="update-message update-error">{updateError}</p>}
+    <button className="btn btn-secondary wide" onClick={handleUpdateAction} disabled={updateStatus==="checking"||updateStatus==="downloading"}><Download size={17}/>{updateStatus==="checking"?"Checking…":updateStatus==="available"?"Download update":updateStatus==="downloading"?"Downloading…":updateStatus==="downloaded"?"Install update":updateStatus==="upToDate"?"Check again":"Check for updates"}</button>
+   </div>
    <p className="helper">ShiftLog stores data locally on this device. JSON backups are manual files, not automatic cloud sync. Keep an up-to-date copy in Google Drive.</p>
   </section>}
   </section>
 
   <nav className="bottom-nav"><Nav active={page==="calendar"} label="Calendar" icon={<CalendarDays/>} onClick={()=>setPage("calendar")}/><Nav active={page==="reports"} label="Reports" icon={<Activity/>} onClick={()=>setPage("reports")}/><Nav active={page==="configure"} label="Configure" icon={<Settings2/>} onClick={()=>setPage("configure")}/><Nav active={page==="backup"} label="Backup" icon={<FileJson/>} onClick={()=>setPage("backup")}/></nav>
-  <footer>ShiftLog <span>·</span> Created by Madhuranga Yasanath <span>·</span> v0.1.0</footer>
+  <footer>ShiftLog <span>·</span> Created by Madhuranga Yasanath <span>·</span> v{APP_VERSION==="0.0.0"?"0.1.0":APP_VERSION}</footer>
 
   {editing&&draft&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setEditing(false);}}><div className="modal-panel"><div className="modal-header"><div><p className="eyebrow">CALENDAR ENTRY</p><h2>{dateLabel(draft.date,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</h2></div><button className="icon-btn" onClick={()=>setEditing(false)}><X/></button></div>
    <label className="field-label">Day type<select value={draft.type} onChange={e=>setDraft({...draft,type:e.target.value as DayType,additionalShifts:e.target.value==="work"?(draft.additionalShifts||[]):[]})}><option value="work">Work day</option><option value="off">Off day</option><option value="holiday">Holiday</option></select></label>

@@ -35,6 +35,8 @@ jobs:
 
       - name: Build web assets for Android
         run: npm run build
+        env:
+          VITE_APP_VERSION: "0.1.0-beta.${{ github.run_number }}"
 
       - name: Generate Android project
         run: npx cap add android
@@ -47,6 +49,12 @@ jobs:
 
       - name: Sync native Android project
         run: npx cap sync android
+
+      - name: Configure in-app updater and Android version
+        run: python3 tools/configure_android_update.py
+        env:
+          VITE_APP_VERSION: "0.1.0-beta.${{ github.run_number }}"
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
 
       - name: Build installable debug APK
         working-directory: android
@@ -74,7 +82,7 @@ jobs:
           body: |
             ShiftLog Android beta build.
 
-            This is a testing pre-release. It is signed with a shared debug/test certificate and is not a production Play Store release.
+            This is a testing pre-release signed with the CI debug/test certificate; it is not a production Play Store release. Android only accepts an in-place update when the signing certificate matches the installed app. Export a JSON backup before changing beta builds.
 
             Included: calendar work records, multiple shifts per day, branch and shift configuration, overtime/extra hours, reports, PDF/Excel export, and JSON backup/restore.
 

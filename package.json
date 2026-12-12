@@ -20,7 +20,10 @@
     "@capacitor/core": "^7.4.3",
     "@capacitor/android": "^7.4.3",
     "@capacitor/browser": "^7.0.2",
-    "@capacitor/status-bar": "^7.0.2"
+    "@capacitor/status-bar": "^7.0.2",
+    "@capacitor-community/file-opener": "^7.0.1",
+    "@capacitor/file-transfer": "^1.0.12",
+    "@capacitor/filesystem": "^7.1.9"
   },
   "devDependencies": {
     "@types/react": "^18.3.18",
