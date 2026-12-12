@@ -3,13 +3,30 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "scripts": {"dev":"vite","build":"tsc -b && vite build","preview":"vite preview"},
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "android:sync": "npm run build && cap sync android"
+  },
   "dependencies": {
-    "jspdf":"^3.0.1","jspdf-autotable":"^5.0.2","lucide-react":"^0.468.0",
-    "react":"^18.3.1","react-dom":"^18.3.1","recharts":"^2.15.0","xlsx":"^0.18.5"
+    "jspdf": "^3.0.1",
+    "jspdf-autotable": "^5.0.2",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "recharts": "^2.15.0",
+    "xlsx": "^0.18.5",
+    "@capacitor/core": "^7.4.3",
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/browser": "^7.0.2"
   },
   "devDependencies": {
-    "@types/react":"^18.3.18","@types/react-dom":"^18.3.5","@vitejs/plugin-react":"^4.3.4",
-    "typescript":"~5.7.2","vite":"^6.0.7","vite-plugin-pwa":"^0.21.1"
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "~5.7.2",
+    "vite": "^6.0.7",
+    "@capacitor/cli": "^7.4.3"
   }
 }
