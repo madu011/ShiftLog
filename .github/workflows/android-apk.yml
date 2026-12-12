@@ -48,12 +48,6 @@ jobs:
       - name: Sync native Android project
         run: npx cap sync android
 
-      - name: Use stable beta debug signing key
-        run: |
-          mkdir -p "$HOME/.android"
-          base64 --decode android/debug-keystore.base64 > "$HOME/.android/debug.keystore"
-          chmod 600 "$HOME/.android/debug.keystore"
-
       - name: Build installable debug APK
         working-directory: android
         run: |
