@@ -67,6 +67,18 @@ Android requires APKs to be signed with the same signing certificate to update a
 
 An APK update must be approved by the user through Android's package installer; Android does not allow an ordinary app to silently install its own update.
 
+
+## Android app branding
+
+The native Android build generates and installs the ShiftLog brand assets during CI:
+- Android adaptive launcher icon (foreground + dark background) for Android 8+.
+- Density-specific launcher and round icons for legacy launchers.
+- Native launch splash screen using the same ShiftLog calendar/clock artwork.
+- App label and manifest icon references set to ShiftLog.
+- The build script is `tools/generate_android_icons.py`, with its vector artwork in `resources/shiftlog-icon.svg`.
+
+These resources are written into `android/app/src/main/res` before Gradle packages the APK.
+
 ## JSON backup and Google Drive
 
 Open **Backup → Export JSON backup**. Save the exported JSON file to Google Drive. To restore, select a JSON backup from device storage or a connected file provider. ShiftLog validates the file and asks for confirmation before replacing local data.
