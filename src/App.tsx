@@ -1,5 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from "react";
 import { Browser } from "@capacitor/browser";
+import { Capacitor } from "@capacitor/core";
+import { StatusBar, Style as StatusBarStyle } from "@capacitor/status-bar";
 import {Activity,AlarmClock,CalendarDays,Check,ChevronLeft,ChevronRight,Clock3,CloudUpload,Download,FileJson,FileSpreadsheet,FileText,Pencil,Plus,Settings2,ShieldCheck,Store,Trash2,Upload,UserRound,X} from "lucide-react";
 import {Bar,BarChart,CartesianGrid,Cell,Pie,PieChart,ResponsiveContainer,Tooltip,XAxis,YAxis} from "recharts";
 import {jsPDF} from "jspdf";
@@ -23,6 +25,7 @@ const weekdayNamesSunday=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 
 export default function App(){
  const [data,setData]=useState<AppData>(()=>loadData());
+ const [profileNameDraft,setProfileNameDraft]=useState(()=>loadData().settings.userName);
  const [page,setPage]=useState<Page>("calendar");
  const [month,setMonth]=useState(()=>monthFirst(new Date()));
  const [selectedDate,setSelectedDate]=useState(today());
@@ -38,6 +41,20 @@ export default function App(){
  const fileRef=useRef<HTMLInputElement>(null);
  const checkForUpdates=()=>Browser.open({url:"https://github.com/madu011/ShiftLog/releases"});
  useEffect(()=>{saveData(data);},[data]);
+ useEffect(()=>{
+  if(!Capacitor.isNativePlatform())return;
+  let active=true;
+  const syncSystemBars=async()=>{
+   try{await StatusBar.setStyle({style:StatusBarStyle.Dark});}catch{}
+   try{await StatusBar.setBackgroundColor({color:"#090a0f"});}catch{}
+   try{
+    const info=await StatusBar.getInfo();
+    if(active)document.documentElement.style.setProperty("--statusbar-inset",info.overlays?`${Math.max(info.height||24,24)}px`:"0px");
+   }catch{if(active)document.documentElement.style.setProperty("--statusbar-inset","24px");}
+  };
+  void syncSystemBars();
+  return()=>{active=false;};
+ },[]);
  const [now,setNow]=useState(new Date());
  useEffect(()=>{const t=window.setInterval(()=>setNow(new Date()),30000);return()=>window.clearInterval(t);},[]);
  const recordsMap=useMemo(()=>new Map(data.records.map(r=>[r.date,r])),[data.records]);
@@ -80,6 +97,12 @@ export default function App(){
   setDraft(p=>{if(!p)return p;const branch=branchOf(p.branchId)||data.branches[0];if(!branch){setNotice("Add a branch and shift template in Configure first.");return p;}const used=[p.shiftId,...(p.additionalShifts||[]).filter(x=>x.branchId===branch.id).map(x=>x.shiftId)];const shift=branch.shifts.find(s=>s.name.toLowerCase().includes("2nd")&&!used.includes(s.id))||branch.shifts.find(s=>!used.includes(s.id))||branch.shifts[0];if(!shift){setNotice("Add shift templates in Configure first.");return p;}const entry:WorkShiftEntry={branchId:branch.id,shiftId:shift.id,startTime:shift.startTime,endTime:shift.endTime,standardHours:branch.standardHours};return {...p,additionalShifts:[...(p.additionalShifts||[]),entry]};});
  };
  const removeAdditionalShift=(index:number)=>setDraft(p=>p?{...p,additionalShifts:(p.additionalShifts||[]).filter((_,i)=>i!==index)}:p);
+ const saveProfileName=()=>{
+  const name=profileNameDraft.trim();
+  if(!name){setNotice("Enter your name before saving your profile.");return;}
+  setData(p=>({...p,settings:{...p.settings,userName:name}}));
+  setNotice("Profile name saved and added to your reports.");
+ };
  const saveDay=()=>{
   if(!draft)return;
   if(draft.type==="work"&&(!draft.branchId||!draft.shiftId||!draft.startTime||!draft.endTime)){setNotice("Select a branch and shift, then set its start and end times in Configure.");return;}
@@ -116,7 +139,7 @@ export default function App(){
   if(fileRef.current)fileRef.current.value="";
  };
  const restoreBackup=()=>{
-  if(!pendingImport)return;setData(pendingImport);setPendingImport(null);setPage("calendar");setNotice("Backup restored.");
+  if(!pendingImport)return;setData(pendingImport);setProfileNameDraft(pendingImport.settings.userName);setPendingImport(null);setPage("calendar");setNotice("Backup restored.");
  };
 
  const reportRecords=useMemo(()=>{
@@ -179,9 +202,9 @@ export default function App(){
  for(const record of reportRecords){if(record.type==="work"){shiftEntries(record).forEach((shift,index)=>reportTableRows.push({record,shift,index}));}else{reportTableRows.push({record,shift:null,index:0});}}
 
  return <main className="app-shell">
-  <header className="topbar"><div className="brand"><div className="brand-icon"><img src="./icon.svg" alt="" /></div><div><strong>ShiftLog</strong><span>WORK TIME TRACKER</span></div></div><div className="top-date"><b>{now.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:data.settings.timeFormat==="12"})}</b><span>{now.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</span></div></header>
+  <header className="topbar"><div className="brand"><div className="brand-icon"><img src="./icon.svg" alt="" /></div><div className="brand-copy"><strong>ShiftLog</strong><span className="brand-subtitle">WORK TIME TRACKER{data.settings.userName.trim()?` · ${data.settings.userName}`:""}</span></div></div><div className="top-date"><b>{now.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:data.settings.timeFormat==="12"})}</b><span>{now.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</span></div></header>
   {notice&&<div className="notice" role="status"><span>{notice}</span><button onClick={()=>setNotice("")} aria-label="Dismiss"><X size={16}/></button></div>}
-  <section className="page-content">
+  <section className="page-content page-enter" key={page}>
   {page==="calendar"&&<section>
    <div className="section-heading"><div><p className="eyebrow">YOUR SCHEDULE</p><h1>Calendar</h1><p className="muted">Select a date to add or edit a work record.</p></div><button className="icon-btn" onClick={()=>openDay(today())} aria-label="Add today's record"><Plus/></button></div>
    <div className="clock-card"><div><span className="eyebrow">LOCAL TIME</span><div className="live-time">{now.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:data.settings.timeFormat==="12"})}</div><span className="muted">{now.toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"})}</span></div><div className="clock-art"><AlarmClock size={48}/></div></div>
@@ -206,7 +229,7 @@ export default function App(){
 
   {page==="configure"&&<section>
    <div className="section-heading"><div><p className="eyebrow">PERSONAL SETTINGS</p><h1>Configure</h1><p className="muted">Set up branches and shift templates once.</p></div><Settings2 className="heading-icon"/></div>
-   <div className="settings-card"><div className="card-heading"><div><h3>Profile</h3><span className="muted">Report owner details</span></div><UserRound className="subtle-icon"/></div><label className="field-label">Display name<input value={data.settings.userName} onChange={e=>setData(p=>({...p,settings:{...p.settings,userName:e.target.value}}))} placeholder="Your name"/></label></div>
+   <div className="settings-card profile-card"><div className="card-heading"><div><h3>Profile</h3><span className="muted">Report owner details</span></div><UserRound className="subtle-icon"/></div><label className="field-label">Display name<input value={profileNameDraft} onChange={e=>setProfileNameDraft(e.target.value)} placeholder="Your name" maxLength={60}/></label><button className="btn btn-primary profile-save" onClick={saveProfileName}><Check size={16}/>Set name</button>{data.settings.userName.trim()&&<div className="profile-saved"><span className="profile-check"><Check size={14}/></span><div><small>Active profile · Shown in reports</small><b>{data.settings.userName}</b></div></div>}</div>
    <div className="settings-card"><div className="card-heading"><div><h3>Time format</h3><span className="muted">Calendar and on-screen display</span></div><Clock3 className="subtle-icon"/></div><div className="radio-row"><button className={data.settings.timeFormat==="12"?"choice active":"choice"} onClick={()=>setData(p=>({...p,settings:{...p.settings,timeFormat:"12"}}))}>12-hour<small>07:00 AM</small></button><button className={data.settings.timeFormat==="24"?"choice active":"choice"} onClick={()=>setData(p=>({...p,settings:{...p.settings,timeFormat:"24"}}))}>24-hour<small>07:00</small></button></div><label className="field-label">Week starts on<select value={data.settings.weekStartsOn} onChange={e=>setData(p=>({...p,settings:{...p.settings,weekStartsOn:e.target.value as "monday"|"sunday"}}))}><option value="monday">Monday</option><option value="sunday">Sunday</option></select></label></div>
    <div className="settings-card"><div className="card-heading"><div><h3>Regular off days</h3><span className="muted">Select your recurring weekly days off.</span></div><CalendarDays className="subtle-icon"/></div><div className="offdays-grid">{[{label:"Sun",value:0},{label:"Mon",value:1},{label:"Tue",value:2},{label:"Wed",value:3},{label:"Thu",value:4},{label:"Fri",value:5},{label:"Sat",value:6}].map(d=><button key={d.value} className={data.settings.offWeekdays.includes(d.value)?"weekday-choice active":"weekday-choice"} onClick={()=>setData(p=>({...p,settings:{...p.settings,offWeekdays:p.settings.offWeekdays.includes(d.value)?p.settings.offWeekdays.filter(x=>x!==d.value):[...p.settings.offWeekdays,d.value].sort()}}))}>{d.label}</button>)}</div></div>
    <div className="section-subheading"><div><h2>Branches & shifts</h2><p className="muted">Each branch has its own standard hours and shift times.</p></div><button className="btn btn-primary" onClick={()=>setBranchDraft({id:newId(),name:"",standardHours:8,shifts:[{id:newId(),name:"1st",startTime:"",endTime:""},{id:newId(),name:"Middle",startTime:"",endTime:""},{id:newId(),name:"2nd",startTime:"",endTime:""}]})}><Plus size={16}/>Add branch</button></div>
