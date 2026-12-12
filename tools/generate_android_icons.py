@@ -101,7 +101,7 @@ def main() -> None:
         "android:windowBackground": "@drawable/shiftlog_launch_splash",
         "android:windowSplashScreenBackground": "@color/shiftlog_splash_background",
         "android:windowSplashScreenAnimatedIcon": "@drawable/shiftlog_splash_logo",
-        "android:postSplashScreenTheme": "@style/AppTheme.NoActionBar",
+        "postSplashScreenTheme": "@style/AppTheme.NoActionBar",
     }
     for name, value in values.items():
         item = next((n for n in launch.findall("item") if n.attrib.get("name") == name), None)
