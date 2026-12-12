@@ -18,3 +18,35 @@
 .offdays-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:12px}.weekday-choice{min-width:0;border:1px solid #34394a;background:#1a1e2a;color:#aeb4c4;border-radius:10px;padding:10px 3px;font-size:10px;font-weight:700}.weekday-choice.active{background:#3c1c27;border-color:#8d3d56;color:#ffb4c2}
 
 .shift-segment-card{border:1px solid #30394c;background:linear-gradient(145deg,#1a2030,#141925);border-radius:15px;padding:13px;margin:12px 0}.extra-segment-card{border-color:#5b428d;background:linear-gradient(145deg,#241d38,#171925)}.shift-segment-card .shift-editor-heading{margin:2px 0 8px}.shift-mode-row{margin:12px 0}.shift-mode-row .choice{min-height:63px}.danger-text{color:#ff91a6}.add-shift-button{border-style:dashed!important;margin:2px 0 10px}.record-grid small{display:block;color:#a0a8bb;font-size:10px;line-height:1.5}.record-grid div{min-width:0}
+
+
+/* Android system-bar safe areas */
+:root{--statusbar-inset:24px}
+.app-shell{padding-top:var(--statusbar-inset,24px);padding-bottom:calc(110px + max(14px,env(safe-area-inset-bottom,14px)))}
+.bottom-nav{padding-bottom:calc(11px + max(14px,env(safe-area-inset-bottom,14px)));isolation:isolate}
+.brand-copy{min-width:0;max-width:min(49vw,280px)}
+.brand-subtitle{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Saved profile identity */
+.profile-save{width:100%;min-height:46px;margin-top:3px}
+.profile-saved{display:flex;align-items:center;gap:11px;border:1px solid #23664f;background:linear-gradient(120deg,#14372d,#172b2b);border-radius:13px;padding:11px 13px;margin-top:14px}
+.profile-check{width:28px;height:28px;display:grid;place-items:center;border-radius:50%;background:#1d6349;color:#88f0c2;flex-shrink:0}
+.profile-saved div{display:grid;gap:3px;min-width:0}
+.profile-saved small{font-size:10px;color:#a3cbbb}
+.profile-saved b{font-size:13px;color:#effff7;overflow-wrap:anywhere}
+
+/* Soft screen transitions and tactile navigation feedback */
+.page-enter{animation:pageEnter .28s cubic-bezier(.2,.75,.25,1) both;transform-origin:top center}
+@keyframes pageEnter{from{opacity:0;transform:translateY(12px) scale(.992);filter:blur(2px)}to{opacity:1;transform:translateY(0) scale(1);filter:blur(0)}}
+.nav-item{position:relative;border-radius:13px;padding:7px 3px 6px;transition:color .2s ease,background .22s ease,transform .18s ease}
+.nav-item::before{content:"";position:absolute;top:0;left:50%;width:0;height:3px;border-radius:4px;background:linear-gradient(90deg,#38dfa7,#8d71ff);transform:translateX(-50%);transition:width .22s ease}
+.nav-item.active{background:linear-gradient(180deg,#172b2a99,#18172a66);color:var(--green)}
+.nav-item.active::before{width:25px}
+.nav-item svg{transition:transform .22s cubic-bezier(.2,.8,.2,1),filter .22s ease}
+.nav-item.active svg{transform:translateY(-2px) scale(1.08);filter:drop-shadow(0 0 7px #45e6b277)}
+.nav-item span{transition:opacity .18s ease,transform .18s ease}
+.nav-item:active{transform:scale(.94)}
+button,.icon-btn,.choice,.weekday-choice,.day-cell{transition:transform .16s ease,filter .18s ease,border-color .18s ease,background-color .18s ease}
+button:active{transform:scale(.97)}
+.icon-btn:active,.day-cell:active,.choice:active,.weekday-choice:active{transform:scale(.94)}
+@media(prefers-reduced-motion:reduce){.page-enter{animation:none!important}*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
