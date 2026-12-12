@@ -2,11 +2,7 @@ import type {AppData,Branch} from "./types";
 const KEY="shiftlog:data:v1";
 const makeId=()=>crypto.randomUUID();
 export function createStarterData():AppData{
- const branches:Branch[]=[
-  {id:makeId(),name:"Galerija",standardHours:7,shifts:[{id:makeId(),name:"1st",startTime:"",endTime:""},{id:makeId(),name:"Middle",startTime:"",endTime:""},{id:makeId(),name:"2nd",startTime:"",endTime:""}]},
-  {id:makeId(),name:"Vračar",standardHours:8,shifts:[{id:makeId(),name:"1st",startTime:"",endTime:""},{id:makeId(),name:"Middle",startTime:"",endTime:""},{id:makeId(),name:"2nd",startTime:"",endTime:""}]}
- ];
- return {schemaVersion:1,settings:{userName:"Madhuranga Yasanath",timeFormat:"24",weekStartsOn:"monday",offWeekdays:[]},branches,records:[]};
+ return {schemaVersion:1,settings:{userName:"",timeFormat:"24",weekStartsOn:"monday",offWeekdays:[]},branches:[],records:[]};
 }
 export function loadData():AppData{
  try{const raw=localStorage.getItem(KEY);return raw?validateAppData(JSON.parse(raw)):createStarterData();}
