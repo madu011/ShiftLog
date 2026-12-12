@@ -6,7 +6,7 @@ export function createStarterData():AppData{
   {id:makeId(),name:"Galerija",standardHours:7,shifts:[{id:makeId(),name:"1st",startTime:"",endTime:""},{id:makeId(),name:"Middle",startTime:"",endTime:""},{id:makeId(),name:"2nd",startTime:"",endTime:""}]},
   {id:makeId(),name:"Vračar",standardHours:8,shifts:[{id:makeId(),name:"1st",startTime:"",endTime:""},{id:makeId(),name:"Middle",startTime:"",endTime:""},{id:makeId(),name:"2nd",startTime:"",endTime:""}]}
  ];
- return {schemaVersion:1,settings:{userName:"Madhuranga Yasanath",timeFormat:"24",weekStartsOn:"monday"},branches,records:[]};
+ return {schemaVersion:1,settings:{userName:"Madhuranga Yasanath",timeFormat:"24",weekStartsOn:"monday",offWeekdays:[]},branches,records:[]};
 }
 export function loadData():AppData{
  try{const raw=localStorage.getItem(KEY);return raw?validateAppData(JSON.parse(raw)):createStarterData();}
@@ -20,7 +20,7 @@ export function validateAppData(value:unknown):AppData{
  if(typeof v.settings.userName!=="string"||!["12","24"].includes(v.settings.timeFormat||""))throw new Error("Invalid backup settings.");
  for(const b of v.branches){if(!b||typeof b.id!=="string"||typeof b.name!=="string"||!Number.isFinite(b.standardHours)||!Array.isArray(b.shifts))throw new Error("Invalid branch in backup.");for(const s of b.shifts){if(!s||typeof s.id!=="string"||typeof s.name!=="string")throw new Error("Invalid shift in backup.");}}
  for(const r of v.records){if(!r||typeof r.date!=="string"||!["work","off","holiday"].includes(r.type||"")||!Number.isFinite(r.extraMinutes))throw new Error("Invalid day record in backup.");}
- return v as AppData;
+ return {...v,settings:{...v.settings,offWeekdays:Array.isArray(v.settings.offWeekdays)?v.settings.offWeekdays:[]}} as AppData;
 }
 export function downloadText(filename:string,content:string,type:string){
  const blob=new Blob([content],{type});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=filename;a.click();URL.revokeObjectURL(url);
