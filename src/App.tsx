@@ -1,0 +1,221 @@
+import {useEffect,useMemo,useRef,useState} from "react";
+import {useRegisterSW} from "virtual:pwa-register/react";
+import {Activity,AlarmClock,CalendarDays,Check,ChevronLeft,ChevronRight,Clock3,CloudUpload,Download,FileJson,FileSpreadsheet,FileText,Pencil,Plus,Settings2,ShieldCheck,Store,Trash2,Upload,UserRound,X} from "lucide-react";
+import {Bar,BarChart,CartesianGrid,Cell,Pie,PieChart,ResponsiveContainer,Tooltip,XAxis,YAxis} from "recharts";
+import {jsPDF} from "jspdf";
+import autoTable from "jspdf-autotable";
+import * as XLSX from "xlsx";
+import type {AppData,Branch,DayRecord,DayType} from "./types";
+import {createStarterData,dateLabel,downloadText,durationMinutes,formatTime,hoursLabel,loadData,saveData,validateAppData} from "./storage";
+
+type Page="calendar"|"reports"|"configure"|"backup";
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
+const newId=()=>crypto.randomUUID();
+const monthFirst=(d:Date)=>new Date(d.getFullYear(),d.getMonth(),1);
+const monthString=(d:Date)=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");
+const minutes=(r:DayRecord)=>r.type==="work"?durationMinutes(r.startTime,r.endTime)+r.extraMinutes:0;
+const overtime=(r:DayRecord)=>Math.max(0,minutes(r)-r.standardHours*60);
+const extraChoices=Array.from({length:49},(_,i)=>i*15);
+const weekdayNames=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+
+export default function App(){
+ const [data,setData]=useState<AppData>(()=>loadData());
+ const [page,setPage]=useState<Page>("calendar");
+ const [month,setMonth]=useState(()=>monthFirst(new Date()));
+ const [selectedDate,setSelectedDate]=useState(today());
+ const [draft,setDraft]=useState<DayRecord|null>(null);
+ const [editing,setEditing]=useState(false);
+ const [branchDraft,setBranchDraft]=useState<Branch|null>(null);
+ const [period,setPeriod]=useState<"week"|"month"|"year">("month");
+ const [reportDate,setReportDate]=useState(today());
+ const [exportFormat,setExportFormat]=useState<"12"|"24">("24");
+ const [exportOpen,setExportOpen]=useState(false);
+ const [notice,setNotice]=useState("");
+ const [pendingImport,setPendingImport]=useState<AppData|null>(null);
+ const fileRef=useRef<HTMLInputElement>(null);
+ const {needRefresh:[needRefresh],updateServiceWorker}=useRegisterSW({
+  onRegisteredSW(_url,registration){if(registration){registration.update().catch(()=>undefined);window.setInterval(()=>registration.update().catch(()=>undefined),60*60*1000);}}
+ });
+ useEffect(()=>{saveData(data);},[data]);
+ const [now,setNow]=useState(new Date());
+ useEffect(()=>{const t=window.setInterval(()=>setNow(new Date()),30000);return()=>window.clearInterval(t);},[]);
+ const recordsMap=useMemo(()=>new Map(data.records.map(r=>[r.date,r])),[data.records]);
+ const branchOf=(branchId?:string)=>data.branches.find(b=>b.id===branchId);
+ const selectedRecord=recordsMap.get(selectedDate);
+ const branchName=(r:DayRecord)=>branchOf(r.branchId)?.name||"";
+ const shiftName=(r:DayRecord)=>branchOf(r.branchId)?.shifts.find(s=>s.id===r.shiftId)?.name||"";
+ const sumMinutes=(rs:DayRecord[])=>rs.reduce((n,r)=>n+minutes(r),0);
+ const sumOvertime=(rs:DayRecord[])=>rs.reduce((n,r)=>n+overtime(r),0);
+ const workDays=(rs:DayRecord[])=>rs.filter(r=>r.type==="work").length;
+ const offDays=(rs:DayRecord[])=>rs.filter(r=>r.type!=="work").length;
+
+ const openDay=(date:string)=>{
+  setSelectedDate(date);
+  const old=recordsMap.get(date);
+  if(old)setDraft({...old});
+  else{
+   const b=data.branches[0],s=b?.shifts[0];
+   setDraft({date,type:"work",branchId:b?.id,shiftId:s?.id,startTime:s?.startTime||"",endTime:s?.endTime||"",extraMinutes:0,standardHours:b?.standardHours||0,note:"",updatedAt:new Date().toISOString()});
+  }
+  setEditing(true);
+ };
+ const changeBranch=(branchId:string)=>{
+  const b=data.branches.find(x=>x.id===branchId),s=b?.shifts[0];
+  setDraft(p=>p?{...p,branchId,shiftId:s?.id,startTime:s?.startTime||"",endTime:s?.endTime||"",standardHours:b?.standardHours||0}:p);
+ };
+ const changeShift=(shiftId:string)=>{
+  const b=branchOf(draft?.branchId),s=b?.shifts.find(x=>x.id===shiftId);
+  setDraft(p=>p?{...p,shiftId,startTime:s?.startTime||"",endTime:s?.endTime||"",standardHours:b?.standardHours||p.standardHours}:p);
+ };
+ const saveDay=()=>{
+  if(!draft)return;
+  if(draft.type==="work"&&(!draft.branchId||!draft.shiftId||!draft.startTime||!draft.endTime)){setNotice("Select a branch and shift, then set its start and end times in Configure.");return;}
+  setData(p=>({...p,records:[...p.records.filter(r=>r.date!==draft.date),{...draft,updatedAt:new Date().toISOString()}].sort((a,b)=>a.date.localeCompare(b.date))}));
+  setEditing(false);setSelectedDate(draft.date);setNotice("Day record saved.");
+ };
+ const deleteDay=()=>{
+  if(!draft)return;setData(p=>({...p,records:p.records.filter(r=>r.date!==draft.date)}));setEditing(false);setNotice("Day record deleted.");
+ };
+ const saveBranch=()=>{
+  if(!branchDraft?.name.trim()){setNotice("Enter a branch name.");return;}
+  if(branchDraft.shifts.some(s=>!s.name.trim())){setNotice("Every shift needs a name.");return;}
+  setData(p=>({...p,branches:p.branches.some(b=>b.id===branchDraft.id)?p.branches.map(b=>b.id===branchDraft.id?branchDraft:b):[...p.branches,branchDraft]}));
+  setBranchDraft(null);setNotice("Branch settings saved.");
+ };
+ const removeBranch=(branchId:string)=>{
+  if(data.records.some(r=>r.branchId===branchId)){setNotice("This branch is used by saved records. Keep it to preserve report history.");return;}
+  setData(p=>({...p,branches:p.branches.filter(b=>b.id!==branchId)}));setNotice("Branch removed.");
+ };
+
+ const makeBackup=()=>{
+  const output={...data,app:"ShiftLog",exportedAt:new Date().toISOString()};
+  const name="shiftlog-backup-"+today()+".json";
+  const file=new File([JSON.stringify(output,null,2)],name,{type:"application/json"});
+  if(navigator.share&&navigator.canShare?.({files:[file]})){
+   navigator.share({title:"ShiftLog JSON backup",text:"Save this backup to Google Drive.",files:[file]}).then(()=>setNotice("Choose Google Drive in the share panel to save your backup.")).catch(()=>downloadText(name,JSON.stringify(output,null,2),"application/json"));
+  }else{downloadText(name,JSON.stringify(output,null,2),"application/json");setNotice("Backup downloaded. Upload this JSON file to Google Drive.");}
+ };
+ const readBackup=async(file?:File)=>{
+  if(!file)return;
+  try{setPendingImport(validateAppData(JSON.parse(await file.text())));}
+  catch(e){setNotice(e instanceof Error?e.message:"Could not read this JSON backup.");}
+  if(fileRef.current)fileRef.current.value="";
+ };
+ const restoreBackup=()=>{
+  if(!pendingImport)return;setData(pendingImport);setPendingImport(null);setPage("calendar");setNotice("Backup restored.");
+ };
+
+ const reportRecords=useMemo(()=>{
+  const ref=new Date(reportDate+"T12:00:00");let start=new Date(ref),end=new Date(ref);
+  if(period==="month"){start=new Date(ref.getFullYear(),ref.getMonth(),1);end=new Date(ref.getFullYear(),ref.getMonth()+1,0);}
+  if(period==="year"){start=new Date(ref.getFullYear(),0,1);end=new Date(ref.getFullYear(),11,31);}
+  if(period==="week"){const offset=(ref.getDay()+6)%7;start.setDate(ref.getDate()-offset);end=new Date(start);end.setDate(start.getDate()+6);}
+  const fmt=(d:Date)=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+  return data.records.filter(r=>r.date>=fmt(start)&&r.date<=fmt(end)).sort((a,b)=>a.date.localeCompare(b.date));
+ },[data.records,period,reportDate]);
+ const reportRows=(format:"12"|"24")=>reportRecords.map(r=>({
+  Date:dateLabel(r.date),Type:r.type==="work"?"Work":r.type==="off"?"Off":"Holiday",Branch:branchName(r),Shift:shiftName(r),
+  Start:formatTime(r.startTime,format),End:formatTime(r.endTime,format),"Standard Hours":r.type==="work"?r.standardHours:0,
+  "Extra Hours":r.extraMinutes/60,"Total Hours":minutes(r)/60,"Overtime Hours":overtime(r)/60,Notes:r.note
+ }));
+ const exportExcel=()=>{
+  const rows=reportRows(exportFormat),wb=XLSX.utils.book_new();
+  const sheet=XLSX.utils.aoa_to_sheet([["SHIFTLOG — TIME REPORT"],["User",data.settings.userName],["Report period",period],["Time format",exportFormat==="12"?"12-hour":"24-hour"],["Work days",workDays(reportRecords)],["Off / holiday days",offDays(reportRecords)],["Total working hours",sumMinutes(reportRecords)/60],["Overtime hours",sumOvertime(reportRecords)/60],[],Object.keys(rows[0]||{Date:"",Type:"",Branch:"",Shift:"",Start:"",End:"","Standard Hours":"","Extra Hours":"","Total Hours":"","Overtime Hours":"",Notes:""})]);
+  if(rows.length)XLSX.utils.sheet_add_json(sheet,rows,{origin:"A11",skipHeader:true});
+  XLSX.utils.book_append_sheet(wb,sheet,"Time Report");XLSX.writeFile(wb,"ShiftLog-"+period+"-report.xlsx");setExportOpen(false);
+ };
+ const exportPdf=()=>{
+  const doc=new jsPDF({orientation:"landscape"});doc.setFontSize(18);doc.text("ShiftLog — Time Report",14,16);doc.setFontSize(10);
+  doc.text("User: "+data.settings.userName,14,24);doc.text("Generated: "+new Date().toLocaleString("en-GB"),14,30);
+  doc.text("Time format: "+(exportFormat==="12"?"12-hour":"24-hour"),14,36);
+  doc.text("Work days: "+workDays(reportRecords)+"   Off / holidays: "+offDays(reportRecords)+"   Total hours: "+(sumMinutes(reportRecords)/60).toFixed(2)+"   Overtime: "+(sumOvertime(reportRecords)/60).toFixed(2),14,43);
+  const rows=reportRows(exportFormat);
+  autoTable(doc,{startY:50,head:[["Date","Type","Branch","Shift","Start","End","Standard h","Extra h","Total h","Overtime h","Notes"]],body:rows.map(r=>[r.Date,r.Type,r.Branch,r.Shift,r.Start,r.End,r["Standard Hours"],r["Extra Hours"],r["Total Hours"],r["Overtime Hours"],r.Notes]),styles:{fontSize:8,cellPadding:2},headStyles:{fillColor:[30,150,110]}});
+  doc.save("ShiftLog-"+period+"-report.pdf");setExportOpen(false);
+ };
+
+ const cells=useMemo(()=>{
+  const first=monthFirst(month),offset=(first.getDay()+6)%7,count=new Date(month.getFullYear(),month.getMonth()+1,0).getDate();
+  return [...Array(offset).fill(null),...Array.from({length:count},(_,i)=>i+1)];
+ },[month]);
+ const branchHours=data.branches.map(b=>({name:b.name,hours:reportRecords.filter(r=>r.type==="work"&&r.branchId===b.id).reduce((n,r)=>n+minutes(r),0)/60}));
+ const dailyChart=reportRecords.filter(r=>r.type==="work").slice(-14).map(r=>({day:new Date(r.date+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short"}),hours:Number((minutes(r)/60).toFixed(2))}));
+
+ return <main className="app-shell">
+  <header className="topbar"><div className="brand"><div className="brand-icon"><Clock3 size={20}/></div><div><strong>ShiftLog</strong><span>WORK TIME TRACKER</span></div></div><div className="top-date"><b>{now.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:data.settings.timeFormat==="12"})}</b><span>{now.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</span></div></header>
+  {needRefresh&&<div className="update-banner"><div><b>Update available</b><span>A new ShiftLog version is ready.</span></div><button className="btn btn-primary" onClick={()=>updateServiceWorker(true)}>Update now</button></div>}
+  {notice&&<div className="notice" role="status"><span>{notice}</span><button onClick={()=>setNotice("")} aria-label="Dismiss"><X size={16}/></button></div>}
+  <section className="page-content">
+  {page==="calendar"&&<section>
+   <div className="section-heading"><div><p className="eyebrow">YOUR SCHEDULE</p><h1>Calendar</h1><p className="muted">Select a date to add or edit a work record.</p></div><button className="icon-btn" onClick={()=>openDay(today())} aria-label="Add today's record"><Plus/></button></div>
+   <div className="clock-card"><div><span className="eyebrow">LOCAL TIME</span><div className="live-time">{now.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:data.settings.timeFormat==="12"})}</div><span className="muted">{now.toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"})}</span></div><div className="clock-art"><AlarmClock size={48}/></div></div>
+   <div className="calendar-card"><div className="month-heading"><button className="icon-btn small" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}><ChevronLeft/></button><h2>{month.toLocaleDateString("en-GB",{month:"long",year:"numeric"})}</h2><button className="icon-btn small" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}><ChevronRight/></button></div>
+    <div className="calendar-grid weekdays">{weekdayNames.map(w=><span key={w}>{w}</span>)}</div><div className="calendar-grid">{cells.map((day,i)=>{if(!day)return <div key={"empty"+i} className="calendar-empty"/>;const date=month.getFullYear()+"-"+String(month.getMonth()+1).padStart(2,"0")+"-"+String(day).padStart(2,"0");const r=recordsMap.get(date);return <button key={date} className={"day-cell "+(r?.type||"")+" "+(selectedDate===date?"selected ":"")+(date===today()?"today":"")} onClick={()=>openDay(date)}><span>{day}</span>{r&&<i/>}</button>;})}</div>
+    <div className="legend"><span><i className="dot work-dot"/>Work</span><span><i className="dot off-dot"/>Off</span><span><i className="dot holiday-dot"/>Holiday</span><span><i className="dot empty-dot"/>No entry</span></div>
+   </div>
+   <div className="detail-card"><div className="detail-title"><div><span className="eyebrow">SELECTED DAY</span><h2>{dateLabel(selectedDate,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</h2></div><button className="btn btn-secondary" onClick={()=>openDay(selectedDate)}><Pencil size={15}/>{selectedRecord?"Edit":"Add record"}</button></div>
+    {selectedRecord?<div className="record-summary"><span className={"status-pill "+selectedRecord.type}>{selectedRecord.type==="work"?"Work day":selectedRecord.type==="off"?"Off day":"Holiday"}</span>{selectedRecord.type==="work"&&<div className="record-grid"><div><span>Branch</span><b>{branchName(selectedRecord)||"—"}</b></div><div><span>Shift</span><b>{shiftName(selectedRecord)||"—"}</b></div><div><span>Start – End</span><b>{formatTime(selectedRecord.startTime,data.settings.timeFormat)} – {formatTime(selectedRecord.endTime,data.settings.timeFormat)}</b></div><div><span>Total hours</span><b className="green">{hoursLabel(minutes(selectedRecord))}</b></div><div><span>Extra hours</span><b>{hoursLabel(selectedRecord.extraMinutes)}</b></div><div><span>Overtime</span><b>{hoursLabel(overtime(selectedRecord))}</b></div></div>}{selectedRecord.note&&<p className="note-text">{selectedRecord.note}</p>}</div>:<div className="empty-state"><CalendarDays size={28}/><p>No record for this date yet.</p><button className="text-button" onClick={()=>openDay(selectedDate)}>Add details</button></div>}
+   </div>
+  </section>}
+
+  {page==="reports"&&<section>
+   <div className="section-heading"><div><p className="eyebrow">YOUR WORK ANALYTICS</p><h1>Reports</h1><p className="muted">Review your hours by week, month or year.</p></div><button className="icon-btn" onClick={()=>setExportOpen(true)} aria-label="Export report"><Download/></button></div>
+   <div className="filter-row"><div className="segmented">{(["week","month","year"] as const).map(p=><button key={p} className={period===p?"active":""} onClick={()=>setPeriod(p)}>{p[0].toUpperCase()+p.slice(1)}</button>)}</div><input className="date-input" type="date" value={reportDate} onChange={e=>setReportDate(e.target.value)}/></div>
+   <div className="stats-grid"><Stat icon={<CalendarDays/>} label="Work days" value={String(workDays(reportRecords))} accent="green"/><Stat icon={<CalendarDays/>} label="Off days" value={String(offDays(reportRecords))} accent="pink"/><Stat icon={<Clock3/>} label="Total hours" value={hoursLabel(sumMinutes(reportRecords))} accent="purple"/><Stat icon={<Activity/>} label="Overtime" value={hoursLabel(sumOvertime(reportRecords))} accent="blue"/></div>
+   <div className="chart-card"><div className="card-heading"><div><h3>Working hours</h3><span className="muted">Recent recorded work days</span></div><Activity className="subtle-icon"/></div>{dailyChart.length?<div className="chart-wrap"><ResponsiveContainer width="100%" height={220}><BarChart data={dailyChart}><CartesianGrid strokeDasharray="3 3" stroke="#262a37"/><XAxis dataKey="day" stroke="#85899a" tick={{fontSize:11}}/><YAxis stroke="#85899a" tick={{fontSize:11}}/><Tooltip contentStyle={{background:"#171a25",border:"1px solid #34394b",borderRadius:12,color:"#fff"}}/><Bar dataKey="hours" name="Hours" fill="#8b5cf6" radius={[6,6,0,0]}/></BarChart></ResponsiveContainer></div>:<div className="empty-state compact">No working-hour data for this period.</div>}</div>
+   <div className="chart-card"><div className="card-heading"><div><h3>Hours by branch</h3><span className="muted">Compare recorded branches</span></div><Store className="subtle-icon"/></div>{branchHours.some(b=>b.hours>0)?<div className="chart-wrap"><ResponsiveContainer width="100%" height={190}><PieChart><Pie data={branchHours.filter(b=>b.hours>0)} dataKey="hours" nameKey="name" cx="50%" cy="50%" innerRadius={52} outerRadius={78} paddingAngle={4}>{branchHours.filter(b=>b.hours>0).map((b,i)=><Cell key={b.name} fill={["#8b5cf6","#35c995","#e85b9f","#4b9de8"][i%4]}/>)}</Pie><Tooltip contentStyle={{background:"#171a25",border:"1px solid #34394b",borderRadius:12,color:"#fff"}}/></PieChart></ResponsiveContainer><div className="branch-legend">{branchHours.map((b,i)=><span key={b.name}><i style={{background:["#8b5cf6","#35c995","#e85b9f","#4b9de8"][i%4]}}/>{b.name}<b>{b.hours.toFixed(1)}h</b></span>)}</div></div>:<div className="empty-state compact">No branch hours in this period.</div>}</div>
+   <div className="chart-card"><div className="card-heading"><div><h3>Time report</h3><span className="muted">{reportRecords.length} saved entries</span></div><FileText className="subtle-icon"/></div>{reportRecords.length?<div className="table-wrap"><table><thead><tr><th>Date</th><th>Branch / Shift</th><th>Start</th><th>End</th><th>Hours</th><th>Extra</th></tr></thead><tbody>{reportRecords.map(r=><tr key={r.date}><td>{dateLabel(r.date,{day:"numeric",month:"short"})}</td><td>{r.type==="work"?<><b>{branchName(r)||"—"}</b><small>{shiftName(r)}</small></>:<span className="red">{r.type==="off"?"Off":"Holiday"}</span>}</td><td>{formatTime(r.startTime,data.settings.timeFormat)}</td><td>{formatTime(r.endTime,data.settings.timeFormat)}</td><td>{hoursLabel(minutes(r))}</td><td>{hoursLabel(r.extraMinutes)}</td></tr>)}</tbody></table></div>:<div className="empty-state compact">Add calendar records to see your report.</div>}</div>
+   <div className="export-actions"><button className="btn btn-excel" onClick={()=>setExportOpen(true)}><FileSpreadsheet size={17}/>Export Excel</button><button className="btn btn-pdf" onClick={()=>setExportOpen(true)}><FileText size={17}/>Export PDF</button></div>
+  </section>}
+
+  {page==="configure"&&<section>
+   <div className="section-heading"><div><p className="eyebrow">PERSONAL SETTINGS</p><h1>Configure</h1><p className="muted">Set up branches and shift templates once.</p></div><Settings2 className="heading-icon"/></div>
+   <div className="settings-card"><div className="card-heading"><div><h3>Profile</h3><span className="muted">Report owner details</span></div><UserRound className="subtle-icon"/></div><label className="field-label">Display name<input value={data.settings.userName} onChange={e=>setData(p=>({...p,settings:{...p.settings,userName:e.target.value}}))} placeholder="Your name"/></label></div>
+   <div className="settings-card"><div className="card-heading"><div><h3>Time format</h3><span className="muted">Calendar and on-screen display</span></div><Clock3 className="subtle-icon"/></div><div className="radio-row"><button className={data.settings.timeFormat==="12"?"choice active":"choice"} onClick={()=>setData(p=>({...p,settings:{...p.settings,timeFormat:"12"}}))}>12-hour<small>07:00 AM</small></button><button className={data.settings.timeFormat==="24"?"choice active":"choice"} onClick={()=>setData(p=>({...p,settings:{...p.settings,timeFormat:"24"}}))}>24-hour<small>07:00</small></button></div><label className="field-label">Week starts on<select value={data.settings.weekStartsOn} onChange={e=>setData(p=>({...p,settings:{...p.settings,weekStartsOn:e.target.value as "monday"|"sunday"}}))}><option value="monday">Monday</option><option value="sunday">Sunday</option></select></label></div>
+   <div className="section-subheading"><div><h2>Branches & shifts</h2><p className="muted">Each branch has its own standard hours and shift times.</p></div><button className="btn btn-primary" onClick={()=>setBranchDraft({id:newId(),name:"",standardHours:8,shifts:[{id:newId(),name:"1st",startTime:"",endTime:""},{id:newId(),name:"Middle",startTime:"",endTime:""},{id:newId(),name:"2nd",startTime:"",endTime:""}]})}><Plus size={16}/>Add branch</button></div>
+   {data.branches.map(b=><div className="branch-card" key={b.id}><div className="branch-top"><div className="branch-icon"><Store/></div><div className="branch-info"><h3>{b.name}</h3><span>{b.standardHours} standard hours · {b.shifts.length} shift templates</span></div><button className="icon-btn small" onClick={()=>setBranchDraft({...b,shifts:b.shifts.map(s=>({...s}))})}><Pencil size={17}/></button><button className="icon-btn small danger" onClick={()=>removeBranch(b.id)}><Trash2 size={17}/></button></div><div className="shift-list">{b.shifts.map(s=><span key={s.id}>{s.name}<small>{s.startTime&&s.endTime?formatTime(s.startTime,data.settings.timeFormat)+" – "+formatTime(s.endTime,data.settings.timeFormat):"Set times"}</small></span>)}</div></div>)}
+   <p className="helper"><ShieldCheck size={15}/> Saved days keep their original standard-hours value when templates change.</p>
+  </section>}
+
+  {page==="backup"&&<section>
+   <div className="section-heading"><div><p className="eyebrow">YOUR DATA, YOUR CONTROL</p><h1>Backup & Restore</h1><p className="muted">Export your app data as JSON or restore a previous backup.</p></div><FileJson className="heading-icon"/></div>
+   <div className="backup-card"><div className="backup-illustration"><CloudUpload size={34}/></div><h2>Save a backup</h2><p className="muted">Create one JSON file containing your profile, branches, shift templates and saved day records.</p><button className="btn btn-primary wide" onClick={makeBackup}><Download size={17}/>Export JSON backup</button><div className="tip"><CloudUpload size={16}/><span>On Android, choose Google Drive in the share panel to save your JSON backup to Drive.</span></div></div>
+   <div className="backup-card"><div className="backup-illustration blue"><Upload size={34}/></div><h2>Restore a backup</h2><p className="muted">Choose a ShiftLog JSON file from your phone or a connected file provider such as Google Drive.</p><button className="btn btn-secondary wide" onClick={()=>fileRef.current?.click()}><Upload size={17}/>Select JSON file</button><input ref={fileRef} hidden type="file" accept=".json,application/json" onChange={e=>readBackup(e.target.files?.[0])}/><div className="tip warning"><ShieldCheck size={16}/><span>Restoring replaces current app data. Export a backup first if you need to keep existing records.</span></div></div>
+   <div className="data-summary"><span>Saved work records<b>{data.records.filter(r=>r.type==="work").length}</b></span><span>Branches<b>{data.branches.length}</b></span><span>Storage<b>On this device</b></span></div>
+   <p className="helper">ShiftLog stores data locally on this device. JSON backups are manual files, not automatic cloud sync. Keep an up-to-date copy in Google Drive.</p>
+  </section>}
+  </section>
+
+  <nav className="bottom-nav"><Nav active={page==="calendar"} label="Calendar" icon={<CalendarDays/>} onClick={()=>setPage("calendar")}/><Nav active={page==="reports"} label="Reports" icon={<Activity/>} onClick={()=>setPage("reports")}/><Nav active={page==="configure"} label="Configure" icon={<Settings2/>} onClick={()=>setPage("configure")}/><Nav active={page==="backup"} label="Backup" icon={<FileJson/>} onClick={()=>setPage("backup")}/></nav>
+  <footer>ShiftLog <span>·</span> Created by Madhuranga Yasanath <span>·</span> v0.1.0</footer>
+
+  {editing&&draft&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setEditing(false);}}><div className="modal-panel"><div className="modal-header"><div><p className="eyebrow">CALENDAR ENTRY</p><h2>{dateLabel(draft.date,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</h2></div><button className="icon-btn" onClick={()=>setEditing(false)}><X/></button></div>
+   <label className="field-label">Day type<select value={draft.type} onChange={e=>setDraft({...draft,type:e.target.value as DayType})}><option value="work">Work day</option><option value="off">Off day</option><option value="holiday">Holiday</option></select></label>
+   {draft.type==="work"&&<><label className="field-label">Branch<select value={draft.branchId||""} onChange={e=>changeBranch(e.target.value)}><option value="">Select a branch</option>{data.branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label><label className="field-label">Shift<select value={draft.shiftId||""} onChange={e=>changeShift(e.target.value)}><option value="">Select a shift</option>{(branchOf(draft.branchId)?.shifts||[]).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+   <div className="form-grid"><label className="field-label">Start time<input type="time" value={draft.startTime||""} onChange={e=>setDraft({...draft,startTime:e.target.value})}/></label><label className="field-label">End time<input type="time" value={draft.endTime||""} onChange={e=>setDraft({...draft,endTime:e.target.value})}/></label></div>
+   <div className="info-strip"><Clock3 size={16}/><span>Standard: <b>{draft.standardHours}h</b></span><span>Shift: <b>{hoursLabel(durationMinutes(draft.startTime,draft.endTime))}</b></span></div>
+   <label className="field-label">Extra hours worked<select value={draft.extraMinutes} onChange={e=>setDraft({...draft,extraMinutes:Number(e.target.value)})}>{extraChoices.map(m=><option key={m} value={m}>{m===0?"No extra hours":hoursLabel(m)}</option>)}</select></label>
+   <div className="info-strip green-strip"><Activity size={16}/><span>Total: <b>{hoursLabel(durationMinutes(draft.startTime,draft.endTime)+draft.extraMinutes)}</b></span><span>Overtime: <b>{hoursLabel(Math.max(0,durationMinutes(draft.startTime,draft.endTime)+draft.extraMinutes-draft.standardHours*60))}</b></span></div></>}
+   <label className="field-label">Note (optional)<textarea rows={3} value={draft.note} onChange={e=>setDraft({...draft,note:e.target.value})} placeholder="Add a note for this day..."/></label>
+   <div className="modal-actions">{recordsMap.has(draft.date)&&<button className="btn btn-danger" onClick={deleteDay}><Trash2 size={16}/>Delete</button>}<button className="btn btn-secondary" onClick={()=>setEditing(false)}>Cancel</button><button className="btn btn-primary" onClick={saveDay}><Check size={16}/>Save day</button></div>
+  </div></div>}
+
+  {branchDraft&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setBranchDraft(null);}}><div className="modal-panel"><div className="modal-header"><div><p className="eyebrow">BRANCH SETUP</p><h2>{data.branches.some(b=>b.id===branchDraft.id)?"Edit branch":"Add branch"}</h2></div><button className="icon-btn" onClick={()=>setBranchDraft(null)}><X/></button></div>
+   <label className="field-label">Branch name<input value={branchDraft.name} onChange={e=>setBranchDraft({...branchDraft,name:e.target.value})} placeholder="Enter branch name"/></label><label className="field-label">Standard working hours<input type="number" min="0" max="24" step="0.25" value={branchDraft.standardHours} onChange={e=>setBranchDraft({...branchDraft,standardHours:Number(e.target.value)})}/></label>
+   <div className="shift-editor-heading"><h3>Shift templates</h3><button className="text-button" onClick={()=>setBranchDraft({...branchDraft,shifts:[...branchDraft.shifts,{id:newId(),name:"New shift",startTime:"",endTime:""}]})}><Plus size={15}/>Add shift</button></div>
+   {branchDraft.shifts.map(s=><div className="shift-edit" key={s.id}><div className="shift-edit-top"><input aria-label="Shift name" value={s.name} onChange={e=>setBranchDraft({...branchDraft,shifts:branchDraft.shifts.map(x=>x.id===s.id?{...x,name:e.target.value}:x)})}/><button className="icon-btn small danger" onClick={()=>setBranchDraft({...branchDraft,shifts:branchDraft.shifts.filter(x=>x.id!==s.id)})}><Trash2 size={15}/></button></div><div className="form-grid"><label className="field-label">Start<input type="time" value={s.startTime} onChange={e=>setBranchDraft({...branchDraft,shifts:branchDraft.shifts.map(x=>x.id===s.id?{...x,startTime:e.target.value}:x)})}/></label><label className="field-label">End<input type="time" value={s.endTime} onChange={e=>setBranchDraft({...branchDraft,shifts:branchDraft.shifts.map(x=>x.id===s.id?{...x,endTime:e.target.value}:x)})}/></label></div></div>)}
+   <p className="helper">Set actual shift times here. Calendar entries use these templates for quick selection.</p><div className="modal-actions"><button className="btn btn-secondary" onClick={()=>setBranchDraft(null)}>Cancel</button><button className="btn btn-primary" onClick={saveBranch}><Check size={16}/>Save branch</button></div>
+  </div></div>}
+
+  {exportOpen&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setExportOpen(false);}}><div className="modal-panel small-modal"><div className="modal-header"><div><p className="eyebrow">REPORT EXPORT</p><h2>Choose time format</h2></div><button className="icon-btn" onClick={()=>setExportOpen(false)}><X/></button></div><p className="muted">Select how times should appear in the exported reports.</p><div className="radio-row"><button className={exportFormat==="12"?"choice active":"choice"} onClick={()=>setExportFormat("12")}>12-hour<small>07:00 AM</small></button><button className={exportFormat==="24"?"choice active":"choice"} onClick={()=>setExportFormat("24")}>24-hour<small>07:00</small></button></div><button className="btn btn-excel wide" onClick={exportExcel}><FileSpreadsheet size={17}/>Download Excel (.xlsx)</button><button className="btn btn-pdf wide" onClick={exportPdf}><FileText size={17}/>Download PDF (.pdf)</button></div></div>}
+
+  {pendingImport&&<div className="modal-backdrop"><div className="modal-panel small-modal"><div className="modal-header"><div><p className="eyebrow">RESTORE BACKUP</p><h2>Replace current data?</h2></div><button className="icon-btn" onClick={()=>setPendingImport(null)}><X/></button></div><p className="muted">This backup contains {pendingImport.branches.length} branches and {pendingImport.records.length} day records. Restoring replaces the data on this device.</p><div className="modal-actions"><button className="btn btn-secondary" onClick={()=>setPendingImport(null)}>Cancel</button><button className="btn btn-primary" onClick={restoreBackup}>Restore backup</button></div></div></div>}
+ </main>;
+}
+
+function Stat({icon,label,value,accent}:{icon:React.ReactNode;label:string;value:string;accent:string}){
+ return <div className={"stat-card "+accent}><div className="stat-icon">{icon}</div><span>{label}</span><strong>{value}</strong></div>;
+}
+function Nav({active,label,icon,onClick}:{active:boolean;label:string;icon:React.ReactNode;onClick:()=>void}){
+ return <button className={active?"nav-item active":"nav-item"} onClick={onClick}>{icon}<span>{label}</span></button>;
+}
