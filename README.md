@@ -22,13 +22,9 @@ ShiftLog is an Android application packaged as an APK. It is not intended to be 
 - JSON backup and validated restore.
 - In-app link to check the latest Android release.
 
-## Initial sample configuration
+## First launch setup
 
-The first launch includes two editable example branches:
-- Galerija — 7 standard hours.
-- Vračar — 8 standard hours.
-
-Each example branch has 1st, Middle and 2nd shift templates. Shift times are intentionally blank. Configure the real start and end times before logging a Work day. Select regular weekly off days under Configure to have them appear in red on the calendar and count in reports.
+Configure your own branches, standard working hours and shift templates under **Configure**. Add the shift names and working times that match your workplace before recording work days. No workplace-specific schedule is required by the app.
 
 ## Build an Android APK
 
