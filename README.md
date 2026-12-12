@@ -1,13 +1,13 @@
 # ShiftLog
 
-**Personal Work Time Tracker**  
+**Native Android Work Time Tracker**  
 Created by Madhuranga Yasanath
 
-ShiftLog is a mobile-first, installable work time tracker for recording calendar days, branch-specific shifts, extra hours and reports.
+ShiftLog is an Android application packaged as an APK. It is not intended to be used as a website. The Android app runs its bundled interface locally inside a native Android shell and stores work records on the device.
 
-## Included in this foundation
+## Features
 
-- Dark, responsive, English-only interface.
+- Dark, responsive, English-only Android app.
 - Local device storage with automatic saving.
 - Calendar with Work, Off and Holiday day types.
 - Separate branch settings and shift templates.
@@ -16,11 +16,9 @@ ShiftLog is a mobile-first, installable work time tracker for recording calendar
 - 12-hour and 24-hour display settings.
 - Configurable weekly recurring off days, reflected in the calendar and reports.
 - Weekly, monthly and yearly report filters.
-- Excel (.xlsx) and PDF export with a separate time-format choice.
+- Excel (.xlsx) and PDF export.
 - JSON backup and validated restore.
-- Android share-sheet support to send JSON backup files to Google Drive.
-- Installable Progressive Web App (PWA).
-- GitHub Pages deployment workflow and an in-app update prompt.
+- In-app link to check the latest Android release.
 
 ## Initial sample configuration
 
@@ -30,52 +28,53 @@ The first launch includes two editable example branches:
 
 Each example branch has 1st, Middle and 2nd shift templates. Shift times are intentionally blank. Configure the real start and end times before logging a Work day. Select regular weekly off days under Configure to have them appear in red on the calendar and count in reports.
 
-## Run locally
+## Build an Android APK
 
-Requirements: Node.js 20 or later.
+Requirements: Node.js 20+, Java 21 and Android SDK (provided by GitHub Actions).
+
+Local commands:
 
 ```bash
 npm install
-npm run dev
-```
-
-Build the production app:
-
-```bash
 npm run build
-npm run preview
+npx cap add android
+npx cap sync android
+cd android
+./gradlew assembleDebug
 ```
 
-## GitHub Pages deployment
+The APK is generated at:
 
-The workflow in `.github/workflows/deploy.yml` builds and deploys the app on every push to `main`.
+`android/app/build/outputs/apk/debug/app-debug.apk`
 
-One-time repository setup:
-1. Open **Settings → Pages**.
-2. Set **Build and deployment → Source** to **GitHub Actions**.
-3. Open **Actions** and check the deployment workflow.
+## Download the APK from GitHub
 
-App URL:
-https://madu011.github.io/ShiftLog/
+Every push to `main` starts the **Build ShiftLog Android APK** workflow.
 
-After deployment, install the page to the Android home screen from the browser menu. The PWA checks for a new service worker and displays **Update available** when a newer version is deployed. Select **Update now** to activate it and reload the app.
+1. Open the repository's **Actions** tab.
+2. Select the latest successful **Build ShiftLog Android APK** run.
+3. Scroll to **Artifacts**.
+4. Download **ShiftLog-Android-APK** and extract `ShiftLog-debug.apk`.
+5. Open the APK on your Android phone and approve installation when Android asks.
+
+Workflow page: https://github.com/madu011/ShiftLog/actions
+
+## Updates
+
+The Backup screen's **Check for updates** button opens the official GitHub Releases page. Download the newer APK and approve the Android installer to update the app.
+
+Android requires APKs to be signed with the same signing certificate to update an existing installation without uninstalling. The current CI build creates a debug APK for testing. Before distributing public production updates, configure a private release-signing key in GitHub Actions secrets and use it for every release. Do not publish the private release keystore or its passwords in this repository.
+
+An APK update must be approved by the user through Android's package installer; Android does not allow an ordinary app to silently install its own update.
 
 ## JSON backup and Google Drive
 
-Open **Backup → Export JSON backup**. On Android, choose Google Drive in the share panel and save the JSON file to Drive. If sharing files is unavailable, ShiftLog downloads the JSON so it can be uploaded manually.
-
-To restore, select a JSON backup from device storage or a connected file provider such as Google Drive. ShiftLog validates the file and requests confirmation before replacing local data.
+Open **Backup → Export JSON backup**. Save the exported JSON file to Google Drive. To restore, select a JSON backup from device storage or a connected file provider. ShiftLog validates the file and asks for confirmation before replacing local data.
 
 Backups are manual files, not continuous cloud synchronization. Keep an updated copy in Drive after important changes.
 
-## Updates and Android installer limitations
-
-This repository currently publishes an installable PWA. GitHub Pages publishes new web builds; the service worker checks for a newer version and offers an in-app update/reload action.
-
-A PWA update is not an Android APK installation. A future signed APK can be distributed through GitHub Releases, but Android requires the user to approve installation/update through the system package installer. ShiftLog cannot silently install an APK or bypass Android security confirmation.
-
 ## Data and privacy
 
-All app data is stored locally in the browser on the current device. There is no account or remote database in this version. Export JSON backups regularly, especially before clearing app/browser data or changing devices.
+App data is stored locally on the Android device. There is no account or remote database in this version. Export JSON backups regularly, especially before uninstalling the app or changing devices.
 
 The JSON backup is versioned using `schemaVersion: 1` and contains profile settings, branches, shift templates and all day records.
