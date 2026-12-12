@@ -5,7 +5,7 @@ import {Bar,BarChart,CartesianGrid,Cell,Pie,PieChart,ResponsiveContainer,Tooltip
 import {jsPDF} from "jspdf";
 import autoTable from "jspdf-autotable";
 import * as XLSX from "xlsx";
-import type {AppData,Branch,DayRecord,DayType} from "./types";
+import type {AppData,Branch,DayRecord,DayType,WorkShiftEntry} from "./types";
 import {createStarterData,dateLabel,downloadText,durationMinutes,formatTime,hoursLabel,loadData,saveData,validateAppData} from "./storage";
 
 type Page="calendar"|"reports"|"configure"|"backup";
@@ -13,8 +13,10 @@ const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth
 const newId=()=>crypto.randomUUID();
 const monthFirst=(d:Date)=>new Date(d.getFullYear(),d.getMonth(),1);
 const monthString=(d:Date)=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");
-const minutes=(r:DayRecord)=>r.type==="work"?durationMinutes(r.startTime,r.endTime)+r.extraMinutes:0;
-const overtime=(r:DayRecord)=>Math.max(0,minutes(r)-r.standardHours*60);
+const shiftEntries=(r:DayRecord):WorkShiftEntry[]=>r.type==="work"?[{branchId:r.branchId||"",shiftId:r.shiftId||"",startTime:r.startTime||"",endTime:r.endTime||"",standardHours:r.standardHours},...(r.additionalShifts||[])]:[];
+const minutes=(r:DayRecord)=>r.type==="work"?shiftEntries(r).reduce((total,s)=>total+durationMinutes(s.startTime,s.endTime),0)+r.extraMinutes:0;
+const standardMinutes=(r:DayRecord)=>r.type==="work"?shiftEntries(r).reduce((total,s)=>total+s.standardHours*60,0):0;
+const overtime=(r:DayRecord)=>Math.max(0,minutes(r)-standardMinutes(r));
 const extraChoices=Array.from({length:49},(_,i)=>i*15);
 const weekdayNamesMonday=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 const weekdayNamesSunday=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
@@ -67,9 +69,21 @@ export default function App(){
   const b=branchOf(draft?.branchId),s=b?.shifts.find(x=>x.id===shiftId);
   setDraft(p=>p?{...p,shiftId,startTime:s?.startTime||"",endTime:s?.endTime||"",standardHours:b?.standardHours||p.standardHours}:p);
  };
+ const changeAdditionalBranch=(index:number,branchId:string)=>{
+  const branch=branchOf(branchId),shift=branch?.shifts[0];
+  setDraft(p=>p?{...p,additionalShifts:(p.additionalShifts||[]).map((entry,i)=>i===index?{branchId,shiftId:shift?.id||"",startTime:shift?.startTime||"",endTime:shift?.endTime||"",standardHours:branch?.standardHours||0}:entry)}:p);
+ };
+ const changeAdditionalShift=(index:number,shiftId:string)=>{
+  setDraft(p=>{if(!p)return p;const entry=p.additionalShifts?.[index];if(!entry)return p;const branch=branchOf(entry.branchId),shift=branch?.shifts.find(s=>s.id===shiftId);return {...p,additionalShifts:(p.additionalShifts||[]).map((item,i)=>i===index&&shift?{...item,shiftId,startTime:shift.startTime,endTime:shift.endTime,standardHours:branch?.standardHours||item.standardHours}:item)};});
+ };
+ const addAnotherShift=()=>{
+  setDraft(p=>{if(!p)return p;const branch=branchOf(p.branchId)||data.branches[0];if(!branch){setNotice("Add a branch and shift template in Configure first.");return p;}const used=[p.shiftId,...(p.additionalShifts||[]).filter(x=>x.branchId===branch.id).map(x=>x.shiftId)];const shift=branch.shifts.find(s=>!used.includes(s.id))||branch.shifts[0];if(!shift){setNotice("Add shift templates in Configure first.");return p;}const entry:WorkShiftEntry={branchId:branch.id,shiftId:shift.id,startTime:shift.startTime,endTime:shift.endTime,standardHours:branch.standardHours};return {...p,additionalShifts:[...(p.additionalShifts||[]),entry]};});
+ };
+ const removeAdditionalShift=(index:number)=>setDraft(p=>p?{...p,additionalShifts:(p.additionalShifts||[]).filter((_,i)=>i!==index)}:p);
  const saveDay=()=>{
   if(!draft)return;
   if(draft.type==="work"&&(!draft.branchId||!draft.shiftId||!draft.startTime||!draft.endTime)){setNotice("Select a branch and shift, then set its start and end times in Configure.");return;}
+  if(draft.type==="work"&&(draft.additionalShifts||[]).some(s=>!s.branchId||!s.shiftId||!s.startTime||!s.endTime)){setNotice("Complete the branch, shift, start and end times for every additional shift.");return;}
   setData(p=>({...p,records:[...p.records.filter(r=>r.date!==draft.date),{...draft,updatedAt:new Date().toISOString()}].sort((a,b)=>a.date.localeCompare(b.date))}));
   setEditing(false);setSelectedDate(draft.date);setNotice("Day record saved.");
  };
@@ -83,7 +97,7 @@ export default function App(){
   setBranchDraft(null);setNotice("Branch settings saved.");
  };
  const removeBranch=(branchId:string)=>{
-  if(data.records.some(r=>r.branchId===branchId)){setNotice("This branch is used by saved records. Keep it to preserve report history.");return;}
+  if(data.records.some(r=>r.branchId===branchId||(r.additionalShifts||[]).some(s=>s.branchId===branchId))){setNotice("This branch is used by saved records. Keep it to preserve report history.");return;}
   setData(p=>({...p,branches:p.branches.filter(b=>b.id!==branchId)}));setNotice("Branch removed.");
  };
 
