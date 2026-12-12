@@ -150,7 +150,7 @@ export default function App(){
  const dailyChart=reportRecords.filter(r=>r.type==="work").slice(-14).map(r=>({day:new Date(r.date+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short"}),hours:Number((minutes(r)/60).toFixed(2))}));
 
  return <main className="app-shell">
-  <header className="topbar"><div className="brand"><div className="brand-icon"><Clock3 size={20}/></div><div><strong>ShiftLog</strong><span>WORK TIME TRACKER</span></div></div><div className="top-date"><b>{now.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:data.settings.timeFormat==="12"})}</b><span>{now.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</span></div></header>
+  <header className="topbar"><div className="brand"><div className="brand-icon"><img src="./icon.svg" alt="" /></div><div><strong>ShiftLog</strong><span>WORK TIME TRACKER</span></div></div><div className="top-date"><b>{now.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:data.settings.timeFormat==="12"})}</b><span>{now.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</span></div></header>
   {notice&&<div className="notice" role="status"><span>{notice}</span><button onClick={()=>setNotice("")} aria-label="Dismiss"><X size={16}/></button></div>}
   <section className="page-content">
   {page==="calendar"&&<section>
