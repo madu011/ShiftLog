@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from "react";
-import {useRegisterSW} from "virtual:pwa-register/react";
+import { Browser } from "@capacitor/browser";
 import {Activity,AlarmClock,CalendarDays,Check,ChevronLeft,ChevronRight,Clock3,CloudUpload,Download,FileJson,FileSpreadsheet,FileText,Pencil,Plus,Settings2,ShieldCheck,Store,Trash2,Upload,UserRound,X} from "lucide-react";
 import {Bar,BarChart,CartesianGrid,Cell,Pie,PieChart,ResponsiveContainer,Tooltip,XAxis,YAxis} from "recharts";
 import {jsPDF} from "jspdf";
@@ -34,9 +34,7 @@ export default function App(){
  const [notice,setNotice]=useState("");
  const [pendingImport,setPendingImport]=useState<AppData|null>(null);
  const fileRef=useRef<HTMLInputElement>(null);
- const {needRefresh:[needRefresh],updateServiceWorker}=useRegisterSW({
-  onRegisteredSW(_url,registration){if(registration){registration.update().catch(()=>undefined);window.setInterval(()=>registration.update().catch(()=>undefined),60*60*1000);}}
- });
+ const checkForUpdates=()=>Browser.open({url:"https://github.com/madu011/ShiftLog/releases/latest"});
  useEffect(()=>{saveData(data);},[data]);
  const [now,setNow]=useState(new Date());
  useEffect(()=>{const t=window.setInterval(()=>setNow(new Date()),30000);return()=>window.clearInterval(t);},[]);
@@ -153,7 +151,6 @@ export default function App(){
 
  return <main className="app-shell">
   <header className="topbar"><div className="brand"><div className="brand-icon"><Clock3 size={20}/></div><div><strong>ShiftLog</strong><span>WORK TIME TRACKER</span></div></div><div className="top-date"><b>{now.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:data.settings.timeFormat==="12"})}</b><span>{now.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</span></div></header>
-  {needRefresh&&<div className="update-banner"><div><b>Update available</b><span>A new ShiftLog version is ready.</span></div><button className="btn btn-primary" onClick={()=>updateServiceWorker(true)}>Update now</button></div>}
   {notice&&<div className="notice" role="status"><span>{notice}</span><button onClick={()=>setNotice("")} aria-label="Dismiss"><X size={16}/></button></div>}
   <section className="page-content">
   {page==="calendar"&&<section>
@@ -193,6 +190,7 @@ export default function App(){
    <div className="backup-card"><div className="backup-illustration"><CloudUpload size={34}/></div><h2>Save a backup</h2><p className="muted">Create one JSON file containing your profile, branches, shift templates and saved day records.</p><button className="btn btn-primary wide" onClick={makeBackup}><Download size={17}/>Export JSON backup</button><div className="tip"><CloudUpload size={16}/><span>On Android, choose Google Drive in the share panel to save your JSON backup to Drive.</span></div></div>
    <div className="backup-card"><div className="backup-illustration blue"><Upload size={34}/></div><h2>Restore a backup</h2><p className="muted">Choose a ShiftLog JSON file from your phone or a connected file provider such as Google Drive.</p><button className="btn btn-secondary wide" onClick={()=>fileRef.current?.click()}><Upload size={17}/>Select JSON file</button><input ref={fileRef} hidden type="file" accept=".json,application/json" onChange={e=>readBackup(e.target.files?.[0])}/><div className="tip warning"><ShieldCheck size={16}/><span>Restoring replaces current app data. Export a backup first if you need to keep existing records.</span></div></div>
    <div className="data-summary"><span>Saved work records<b>{data.records.filter(r=>r.type==="work").length}</b></span><span>Branches<b>{data.branches.length}</b></span><span>Storage<b>On this device</b></span></div>
+   <div className="backup-card"><div className="backup-illustration"><Download size={34}/></div><h2>App updates</h2><p className="muted">Check the official ShiftLog GitHub releases for the latest Android APK.</p><button className="btn btn-secondary wide" onClick={()=>checkForUpdates()}><Download size={17}/>Check for updates</button></div>
    <p className="helper">ShiftLog stores data locally on this device. JSON backups are manual files, not automatic cloud sync. Keep an up-to-date copy in Google Drive.</p>
   </section>}
   </section>
