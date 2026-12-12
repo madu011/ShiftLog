@@ -134,11 +134,24 @@ export default function App(){
   }
   return [...explicit,...recurring].sort((a,b)=>a.date.localeCompare(b.date));
  },[data.records,data.settings.offWeekdays,data.settings.weekStartsOn,period,reportDate]);
- const reportRows=(format:"12"|"24")=>reportRecords.map(r=>({
-  Date:dateLabel(r.date),Type:r.type==="work"?"Work":r.type==="off"?"Off":"Holiday",Branch:branchName(r),Shift:shiftName(r),
-  Start:formatTime(r.startTime,format),End:formatTime(r.endTime,format),"Standard Hours":r.type==="work"?r.standardHours:0,
-  "Extra Hours":r.extraMinutes/60,"Total Hours":minutes(r)/60,"Overtime Hours":overtime(r)/60,Notes:r.note
- }));
+ const reportRows=(format:"12"|"24")=>reportRecords.flatMap(r=>{
+  if(r.type!=="work")return [{
+   Date:dateLabel(r.date),Type:r.type==="off"?"Off":"Holiday",Branch:"",Shift:"",
+   Start:"—",End:"—","Standard Hours":0,"Extra Hours":0,"Total Hours":0,"Overtime Hours":0,Notes:r.note
+  }];
+  return shiftEntries(r).map((s,index)=>{
+   const branch=branchOf(s.branchId);
+   const template=branch?.shifts.find(x=>x.id===s.shiftId);
+   const extra=index===0?r.extraMinutes:0;
+   return {
+    Date:dateLabel(r.date),Type:"Work",Branch:branch?.name||"",Shift:template?.name||"",
+    Start:formatTime(s.startTime,format),End:formatTime(s.endTime,format),
+    "Standard Hours":s.standardHours,"Extra Hours":extra/60,
+    "Total Hours":(durationMinutes(s.startTime,s.endTime)+extra)/60,
+    "Overtime Hours":index===0?overtime(r)/60:0,Notes:index===0?r.note:""
+   };
+  });
+ });
  const exportExcel=()=>{
   const rows=reportRows(exportFormat),wb=XLSX.utils.book_new();
   const sheet=XLSX.utils.aoa_to_sheet([["SHIFTLOG — TIME REPORT"],["User",data.settings.userName],["Report period",period],["Time format",exportFormat==="12"?"12-hour":"24-hour"],["Work days",workDays(reportRecords)],["Off / holiday days",offDays(reportRecords)],["Total working hours",sumMinutes(reportRecords)/60],["Overtime hours",sumOvertime(reportRecords)/60],[],Object.keys(rows[0]||{Date:"",Type:"",Branch:"",Shift:"",Start:"",End:"","Standard Hours":"","Extra Hours":"","Total Hours":"","Overtime Hours":"",Notes:""})]);
@@ -160,7 +173,7 @@ export default function App(){
   return [...Array(offset).fill(null),...Array.from({length:count},(_,i)=>i+1)];
  },[month,data.settings.weekStartsOn]);
  const calendarWeekdays=data.settings.weekStartsOn==="sunday"?weekdayNamesSunday:weekdayNamesMonday;
- const branchHours=data.branches.map(b=>({name:b.name,hours:reportRecords.filter(r=>r.type==="work"&&r.branchId===b.id).reduce((n,r)=>n+minutes(r),0)/60}));
+ const branchHours=data.branches.map(b=>({name:b.name,hours:reportRecords.reduce((total,r)=>total+shiftEntries(r).filter(s=>s.branchId===b.id).reduce((sum,s)=>sum+durationMinutes(s.startTime,s.endTime),0)+(r.branchId===b.id?r.extraMinutes:0),0)/60}));
  const dailyChart=reportRecords.filter(r=>r.type==="work").slice(-14).map(r=>({day:new Date(r.date+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short"}),hours:Number((minutes(r)/60).toFixed(2))}));
 
  return <main className="app-shell">
