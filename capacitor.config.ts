@@ -10,9 +10,9 @@ const config: CapacitorConfig = {
   },
   plugins: {
     StatusBar: {
-      overlaysWebView: false,
-      style: "DARK",
-      backgroundColor: "#090a0f"
+      // Use edge-to-edge consistently; the web app applies the status-bar inset.
+      overlaysWebView: true,
+      style: "DARK"
     }
   }
 };
