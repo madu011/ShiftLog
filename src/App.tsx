@@ -175,7 +175,8 @@ export default function App(){
  const calendarWeekdays=data.settings.weekStartsOn==="sunday"?weekdayNamesSunday:weekdayNamesMonday;
  const branchHours=data.branches.map(b=>({name:b.name,hours:reportRecords.reduce((total,r)=>total+shiftEntries(r).filter(s=>s.branchId===b.id).reduce((sum,s)=>sum+durationMinutes(s.startTime,s.endTime),0)+(r.branchId===b.id?r.extraMinutes:0),0)/60}));
  const dailyChart=reportRecords.filter(r=>r.type==="work").slice(-14).map(r=>({day:new Date(r.date+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short"}),hours:Number((minutes(r)/60).toFixed(2))}));
- const reportTableRows:{record:DayRecord;shift:WorkShiftEntry|null;index:number}[]=reportRecords.flatMap(r=>r.type==="work"?shiftEntries(r).map((shift,index)=>({record:r,shift,index})): [{record:r,shift:null,index:0}]);
+ const reportTableRows:{record:DayRecord;shift:WorkShiftEntry|null;index:number}[]=[];
+ for(const record of reportRecords){if(record.type==="work"){shiftEntries(record).forEach((shift,index)=>reportTableRows.push({record,shift,index}));}else{reportTableRows.push({record,shift:null,index:0});}}
 
  return <main className="app-shell">
   <header className="topbar"><div className="brand"><div className="brand-icon"><img src="./icon.svg" alt="" /></div><div><strong>ShiftLog</strong><span>WORK TIME TRACKER</span></div></div><div className="top-date"><b>{now.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:data.settings.timeFormat==="12"})}</b><span>{now.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</span></div></header>
