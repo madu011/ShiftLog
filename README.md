@@ -47,13 +47,16 @@ The APK is generated at:
 
 ## Download the APK from GitHub
 
-Every push to `main` starts the **Build ShiftLog Android APK** workflow.
+Every push to `main` starts the **Build ShiftLog Android APK** workflow. Successful builds also publish a versioned GitHub beta pre-release with the APK attached.
 
-1. Open the repository's **Actions** tab.
-2. Select the latest successful **Build ShiftLog Android APK** run.
-3. Scroll to **Artifacts**.
-4. Download **ShiftLog-Android-APK** and extract `ShiftLog-debug.apk`.
-5. Open the APK on your Android phone and approve installation when Android asks.
+1. Open the repository's **Releases** page.
+2. Select the newest **ShiftLog Beta** pre-release.
+3. Download `ShiftLog-debug.apk` from its assets.
+4. Open the APK on your Android phone and approve installation when Android asks.
+
+The Actions artifact remains available as a secondary download for each successful build.
+
+Releases: https://github.com/madu011/ShiftLog/releases
 
 Workflow page: https://github.com/madu011/ShiftLog/actions
 
