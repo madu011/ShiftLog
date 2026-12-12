@@ -36,7 +36,7 @@ export default function App(){
  const [notice,setNotice]=useState("");
  const [pendingImport,setPendingImport]=useState<AppData|null>(null);
  const fileRef=useRef<HTMLInputElement>(null);
- const checkForUpdates=()=>Browser.open({url:"https://github.com/madu011/ShiftLog/releases/latest"});
+ const checkForUpdates=()=>Browser.open({url:"https://github.com/madu011/ShiftLog/releases"});
  useEffect(()=>{saveData(data);},[data]);
  const [now,setNow]=useState(new Date());
  useEffect(()=>{const t=window.setInterval(()=>setNow(new Date()),30000);return()=>window.clearInterval(t);},[]);
