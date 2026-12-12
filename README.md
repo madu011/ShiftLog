@@ -14,6 +14,7 @@ ShiftLog is a mobile-first, installable work time tracker for recording calendar
 - Branch standard hours and start/end time configuration.
 - Daily shift selection, editable times, extra-hour selections and notes.
 - 12-hour and 24-hour display settings.
+- Configurable weekly recurring off days, reflected in the calendar and reports.
 - Weekly, monthly and yearly report filters.
 - Excel (.xlsx) and PDF export with a separate time-format choice.
 - JSON backup and validated restore.
@@ -27,7 +28,7 @@ The first launch includes two editable example branches:
 - Galerija — 7 standard hours.
 - Vračar — 8 standard hours.
 
-Each example branch has 1st, Middle and 2nd shift templates. Shift times are intentionally blank. Configure the real start and end times before logging a Work day.
+Each example branch has 1st, Middle and 2nd shift templates. Shift times are intentionally blank. Configure the real start and end times before logging a Work day. Select regular weekly off days under Configure to have them appear in red on the calendar and count in reports.
 
 ## Run locally
 
