@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-apk
@@ -48,6 +48,12 @@ jobs:
       - name: Sync native Android project
         run: npx cap sync android
 
+      - name: Use stable beta debug signing key
+        run: |
+          mkdir -p "$HOME/.android"
+          base64 --decode android/debug-keystore.base64 > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+
       - name: Build installable debug APK
         working-directory: android
         run: |
@@ -64,3 +70,24 @@ jobs:
           path: ShiftLog-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub beta pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.0-beta.${{ github.run_number }}
+          name: ShiftLog v0.1.0 Beta ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          body: |
+            ShiftLog Android beta build.
+
+            This is a testing pre-release. It is signed with a shared debug/test certificate and is not a production Play Store release.
+
+            Included: calendar work records, multiple shifts per day, branch and shift configuration, overtime/extra hours, reports, PDF/Excel export, and JSON backup/restore.
+
+            To install, download ShiftLog-debug.apk and approve the Android package installer.
+          files: ShiftLog-debug.apk
+          prerelease: true
+          draft: false
+          make_latest: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
