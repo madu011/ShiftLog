@@ -68,6 +68,8 @@ Android requires APKs to be signed with the same signing certificate to update a
 
 An APK update must be approved by the user through Android's package installer; Android does not allow an ordinary app to silently install its own update.
 
+Beta APKs are debug-signed for testing. Different CI runs may use different debug certificates, so installing a later beta over an earlier one may require uninstalling the old beta first. Export a JSON backup before uninstalling. A production release needs a private signing key stored in GitHub Actions Secrets; never commit that key to the repository.
+
 
 ## Android app branding
 
