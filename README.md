@@ -12,7 +12,7 @@ ShiftLog is an Android application packaged as an APK. It is not intended to be 
 - Calendar with Work, Off and Holiday day types.
 - Separate branch settings and shift templates.
 - Branch standard hours and start/end time configuration.
-- Daily shift selection, editable times, extra-hour selections and notes.
+- Single-shift, double-shift/full-day and multiple-shift entries on one calendar date.\n- Each shift can use its own branch, shift template and start/end times.\n- Daily shift selection, editable times, extra-hour selections and notes.
 - 12-hour and 24-hour display settings.
 - Configurable weekly recurring off days, reflected in the calendar and reports.
 - Weekly, monthly and yearly report filters.
