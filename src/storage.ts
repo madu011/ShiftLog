@@ -19,7 +19,7 @@ export function validateAppData(value:unknown):AppData{
  if(v.schemaVersion!==1||!v.settings||!Array.isArray(v.branches)||!Array.isArray(v.records))throw new Error("Unsupported backup format or version.");
  if(typeof v.settings.userName!=="string"||!["12","24"].includes(v.settings.timeFormat||""))throw new Error("Invalid backup settings.");
  for(const b of v.branches){if(!b||typeof b.id!=="string"||typeof b.name!=="string"||!Number.isFinite(b.standardHours)||!Array.isArray(b.shifts))throw new Error("Invalid branch in backup.");for(const s of b.shifts){if(!s||typeof s.id!=="string"||typeof s.name!=="string")throw new Error("Invalid shift in backup.");}}
- for(const r of v.records){if(!r||typeof r.date!=="string"||!["work","off","holiday"].includes(r.type||"")||!Number.isFinite(r.extraMinutes))throw new Error("Invalid day record in backup.");}
+ for(const r of v.records){if(!r||typeof r.date!=="string"||!["work","off","holiday"].includes(r.type||"")||!Number.isFinite(r.extraMinutes))throw new Error("Invalid day record in backup.");if(r.additionalShifts!==undefined&&!Array.isArray(r.additionalShifts))throw new Error("Invalid additional shifts in backup.");for(const shift of r.additionalShifts||[]){if(!shift||typeof shift.branchId!=="string"||typeof shift.shiftId!=="string"||typeof shift.startTime!=="string"||typeof shift.endTime!=="string"||!Number.isFinite(shift.standardHours))throw new Error("Invalid additional shift in backup.");}}
  return {...v,settings:{...v.settings,offWeekdays:Array.isArray(v.settings.offWeekdays)?v.settings.offWeekdays:[]}} as AppData;
 }
 export function downloadText(filename:string,content:string,type:string){
