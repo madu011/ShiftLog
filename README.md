@@ -18,7 +18,9 @@ ShiftLog is an Android application packaged as an APK. It is not intended to be 
 - 12-hour and 24-hour display settings.
 - Configurable weekly recurring off days, reflected in the calendar and reports.
 - Weekly, monthly and yearly report filters.
-- Excel (.xlsx) and PDF export.
+- Full-period Excel and PDF timesheets listing every date in the selected range, including work, off, holiday and no-entry days.
+- Daily branch and shift details, user name, start/end times, shift hours, extra hours, daily total and overtime.
+- Period summary and branch-by-branch hour totals in exported reports.
 - JSON backup and validated restore.
 - In-app link to check the latest Android release.
 
