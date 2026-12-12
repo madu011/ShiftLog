@@ -1,0 +1,36 @@
+import type {AppData,Branch} from "./types";
+const KEY="shiftlog:data:v1";
+const makeId=()=>crypto.randomUUID();
+export function createStarterData():AppData{
+ const branches:Branch[]=[
+  {id:makeId(),name:"Galerija",standardHours:7,shifts:[{id:makeId(),name:"1st",startTime:"",endTime:""},{id:makeId(),name:"Middle",startTime:"",endTime:""},{id:makeId(),name:"2nd",startTime:"",endTime:""}]},
+  {id:makeId(),name:"Vračar",standardHours:8,shifts:[{id:makeId(),name:"1st",startTime:"",endTime:""},{id:makeId(),name:"Middle",startTime:"",endTime:""},{id:makeId(),name:"2nd",startTime:"",endTime:""}]}
+ ];
+ return {schemaVersion:1,settings:{userName:"Madhuranga Yasanath",timeFormat:"24",weekStartsOn:"monday"},branches,records:[]};
+}
+export function loadData():AppData{
+ try{const raw=localStorage.getItem(KEY);return raw?validateAppData(JSON.parse(raw)):createStarterData();}
+ catch{return createStarterData();}
+}
+export function saveData(data:AppData){localStorage.setItem(KEY,JSON.stringify(data));}
+export function validateAppData(value:unknown):AppData{
+ if(!value||typeof value!=="object")throw new Error("This is not a ShiftLog backup.");
+ const v=value as Partial<AppData>;
+ if(v.schemaVersion!==1||!v.settings||!Array.isArray(v.branches)||!Array.isArray(v.records))throw new Error("Unsupported backup format or version.");
+ if(typeof v.settings.userName!=="string"||!["12","24"].includes(v.settings.timeFormat||""))throw new Error("Invalid backup settings.");
+ for(const b of v.branches){if(!b||typeof b.id!=="string"||typeof b.name!=="string"||!Number.isFinite(b.standardHours)||!Array.isArray(b.shifts))throw new Error("Invalid branch in backup.");for(const s of b.shifts){if(!s||typeof s.id!=="string"||typeof s.name!=="string")throw new Error("Invalid shift in backup.");}}
+ for(const r of v.records){if(!r||typeof r.date!=="string"||!["work","off","holiday"].includes(r.type||"")||!Number.isFinite(r.extraMinutes))throw new Error("Invalid day record in backup.");}
+ return v as AppData;
+}
+export function downloadText(filename:string,content:string,type:string){
+ const blob=new Blob([content],{type});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=filename;a.click();URL.revokeObjectURL(url);
+}
+export function formatTime(value:string|undefined,format:"12"|"24"){
+ if(!value)return "—";const [h,m]=value.split(":").map(Number);if(!Number.isFinite(h)||!Number.isFinite(m))return "—";if(format==="24")return value;
+ return `${String(h%12||12).padStart(2,"0")}:${String(m).padStart(2,"0")} ${h>=12?"PM":"AM"}`;
+}
+export function durationMinutes(start?:string,end?:string){
+ if(!start||!end)return 0;const [sh,sm]=start.split(":").map(Number);const [eh,em]=end.split(":").map(Number);if(![sh,sm,eh,em].every(Number.isFinite))return 0;let n=eh*60+em-(sh*60+sm);if(n<0)n+=1440;return n;
+}
+export function hoursLabel(minutes:number){const h=Math.floor(minutes/60),m=minutes%60;return m?`${h}h ${String(m).padStart(2,"0")}m`:`${h}h`;}
+export function dateLabel(date:string,options?:Intl.DateTimeFormatOptions){return new Date(date+"T12:00:00").toLocaleDateString("en-GB",options||{day:"numeric",month:"short",year:"numeric"});}
