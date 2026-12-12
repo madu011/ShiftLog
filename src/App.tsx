@@ -157,40 +157,222 @@ export default function App(){
   }
   return [...explicit,...recurring].sort((a,b)=>a.date.localeCompare(b.date));
  },[data.records,data.settings.offWeekdays,data.settings.weekStartsOn,period,reportDate]);
- const reportRows=(format:"12"|"24")=>reportRecords.flatMap(r=>{
-  if(r.type!=="work")return [{
-   Date:dateLabel(r.date),Type:r.type==="off"?"Off":"Holiday",Branch:"",Shift:"",
-   Start:"—",End:"—","Standard Hours":0,"Extra Hours":0,"Total Hours":0,"Overtime Hours":0,Notes:r.note
-  }];
-  return shiftEntries(r).map((s,index)=>{
-   const branch=branchOf(s.branchId);
-   const template=branch?.shifts.find(x=>x.id===s.shiftId);
-   const extra=index===0?r.extraMinutes:0;
-   return {
-    Date:dateLabel(r.date),Type:"Work",Branch:branch?.name||"",Shift:template?.name||"",
-    Start:formatTime(s.startTime,format),End:formatTime(s.endTime,format),
-    "Standard Hours":s.standardHours,"Extra Hours":extra/60,
-    "Total Hours":(durationMinutes(s.startTime,s.endTime)+extra)/60,
-    "Overtime Hours":index===0?overtime(r)/60:0,Notes:index===0?r.note:""
-   };
-  });
- });
+ type ExportRow = {
+  Date:string; Day:string; "User Name":string; Status:string; Branch:string; Shift:string;
+  Start:string; End:string; "Shift Hours":number|string; "Extra Hours":number|string;
+  "Daily Total Hours":number|string; "Daily Overtime":number|string; Notes:string;
+ };
+ const buildExportData=(format:"12"|"24")=>{
+  const reference=new Date(reportDate+"T12:00:00");
+  let startDate=new Date(reference),endDate=new Date(reference);
+  if(period==="month"){
+   startDate=new Date(reference.getFullYear(),reference.getMonth(),1,12);
+   endDate=new Date(reference.getFullYear(),reference.getMonth()+1,0,12);
+  }else if(period==="year"){
+   startDate=new Date(reference.getFullYear(),0,1,12);
+   endDate=new Date(reference.getFullYear(),11,31,12);
+  }else{
+   const offset=(reference.getDay()-(data.settings.weekStartsOn==="sunday"?0:1)+7)%7;
+   startDate.setDate(reference.getDate()-offset);
+   endDate=new Date(startDate);
+   endDate.setDate(startDate.getDate()+6);
+  }
+  const keyOf=(d:Date)=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+  const from=keyOf(startDate),to=keyOf(endDate);
+  const rows:ExportRow[]=[];
+  const branchTotals=new Map<string,{branch:string;shifts:number;standard:number;shiftMinutes:number;extraMinutes:number;totalMinutes:number}>();
+  let calendarDays=0,workDayCount=0,offDayCount=0,holidayCount=0,noEntryCount=0;
+  let shiftMinutesTotal=0,extraMinutesTotal=0,totalMinutesTotal=0,standardMinutesTotal=0,overtimeMinutesTotal=0,shiftCount=0;
+  for(const cursor=new Date(startDate);cursor<=endDate;cursor.setDate(cursor.getDate()+1)){
+   const date=keyOf(cursor);
+   calendarDays++;
+   const saved=recordsMap.get(date);
+   const regularOff=!saved&&data.settings.offWeekdays.includes(cursor.getDay());
+   const weekday=cursor.toLocaleDateString("en-GB",{weekday:"long"});
+   const displayDate=dateLabel(date,{day:"2-digit",month:"2-digit",year:"numeric"});
+   const record=saved||(regularOff?{date,type:"off" as const,extraMinutes:0,standardHours:0,note:"Regular day off",updatedAt:""}:undefined);
+   if(!record){
+    noEntryCount++;
+    rows.push({Date:displayDate,Day:weekday,"User Name":data.settings.userName,Status:"No Entry",Branch:"",Shift:"",Start:"",End:"","Shift Hours":"","Extra Hours":"","Daily Total Hours":"","Daily Overtime":"",Notes:""});
+    continue;
+   }
+   if(record.type==="off"){
+    offDayCount++;
+    rows.push({Date:displayDate,Day:weekday,"User Name":data.settings.userName,Status:"Off",Branch:"",Shift:"",Start:"",End:"","Shift Hours":"","Extra Hours":"","Daily Total Hours":"","Daily Overtime":"",Notes:record.note||"—"});
+    continue;
+   }
+   if(record.type==="holiday"){
+    holidayCount++;
+    rows.push({Date:displayDate,Day:weekday,"User Name":data.settings.userName,Status:"Holiday",Branch:"",Shift:"",Start:"",End:"","Shift Hours":"","Extra Hours":"","Daily Total Hours":"","Daily Overtime":"",Notes:record.note||"—"});
+    continue;
+   }
+   workDayCount++;
+   const entries=shiftEntries(record);
+   const dayShiftMinutes=entries.reduce((sum,s)=>sum+durationMinutes(s.startTime,s.endTime),0);
+   const dayStandardMinutes=entries.reduce((sum,s)=>sum+s.standardHours*60,0);
+   const dayExtraMinutes=record.extraMinutes;
+   const dayTotalMinutes=dayShiftMinutes+dayExtraMinutes;
+   const dayOvertimeMinutes=Math.max(0,dayTotalMinutes-dayStandardMinutes);
+   shiftMinutesTotal+=dayShiftMinutes;
+   extraMinutesTotal+=dayExtraMinutes;
+   totalMinutesTotal+=dayTotalMinutes;
+   standardMinutesTotal+=dayStandardMinutes;
+   overtimeMinutesTotal+=dayOvertimeMinutes;
+   if(entries.length===0){
+    rows.push({Date:displayDate,Day:weekday,"User Name":data.settings.userName,Status:"Work",Branch:"",Shift:"",Start:"",End:"","Shift Hours":0,"Extra Hours":dayExtraMinutes/60,"Daily Total Hours":dayTotalMinutes/60,"Daily Overtime":dayOvertimeMinutes/60,Notes:record.note});
+   }
+   entries.forEach((entry,index)=>{
+    const branch=branchOf(entry.branchId);
+    const shift=branch?.shifts.find(s=>s.id===entry.shiftId);
+    const mins=durationMinutes(entry.startTime,entry.endTime);
+    shiftCount++;
+    const current=branchTotals.get(entry.branchId)||{branch:branch?.name||"Unknown branch",shifts:0,standard:0,shiftMinutes:0,extraMinutes:0,totalMinutes:0};
+    current.shifts++;
+    current.standard+=entry.standardHours;
+    current.shiftMinutes+=mins;
+    current.totalMinutes+=mins;
+    if(index===0&&record.branchId===entry.branchId){
+     current.extraMinutes+=dayExtraMinutes;
+     current.totalMinutes+=dayExtraMinutes;
+    }
+    branchTotals.set(entry.branchId,current);
+    rows.push({
+     Date:displayDate,Day:weekday,"User Name":data.settings.userName,Status:"Work",
+     Branch:branch?.name||"Unknown branch",Shift:shift?.name||"Shift",
+     Start:formatTime(entry.startTime,format),End:formatTime(entry.endTime,format),
+     "Shift Hours":mins/60,"Extra Hours":index===0?dayExtraMinutes/60:"",
+     "Daily Total Hours":index===0?dayTotalMinutes/60:"",
+     "Daily Overtime":index===0?dayOvertimeMinutes/60:"",
+     Notes:index===0?(record.note||""):""
+    });
+   });
+  }
+  const branchRows=Array.from(branchTotals.values()).sort((a,b)=>a.branch.localeCompare(b.branch)).map(b=>({
+   Branch:b.branch,Shifts:b.shifts,"Standard Hours":b.standard,"Shift Hours":b.shiftMinutes/60,
+   "Extra Hours":b.extraMinutes/60,"Total Hours":b.totalMinutes/60
+  }));
+  return {
+   rows,branchRows,from,to,calendarDays,workDayCount,offDayCount,holidayCount,noEntryCount,shiftCount,
+   shiftHours:shiftMinutesTotal/60,extraHours:extraMinutesTotal/60,totalHours:totalMinutesTotal/60,
+   standardHours:standardMinutesTotal/60,overtimeHours:overtimeMinutesTotal/60,
+   averageHours:workDayCount?totalMinutesTotal/60/workDayCount:0
+  };
+ };
  const exportExcel=()=>{
-  const rows=reportRows(exportFormat),wb=XLSX.utils.book_new();
-  const sheet=XLSX.utils.aoa_to_sheet([["SHIFTLOG — TIME REPORT"],["User",data.settings.userName],["Report period",period],["Time format",exportFormat==="12"?"12-hour":"24-hour"],["Work days",workDays(reportRecords)],["Off / holiday days",offDays(reportRecords)],["Total working hours",sumMinutes(reportRecords)/60],["Overtime hours",sumOvertime(reportRecords)/60],[],Object.keys(rows[0]||{Date:"",Type:"",Branch:"",Shift:"",Start:"",End:"","Standard Hours":"","Extra Hours":"","Total Hours":"","Overtime Hours":"",Notes:""})]);
-  if(rows.length)XLSX.utils.sheet_add_json(sheet,rows,{origin:"A11",skipHeader:true});
-  XLSX.utils.book_append_sheet(wb,sheet,"Time Report");XLSX.writeFile(wb,"ShiftLog-"+period+"-report.xlsx");setExportOpen(false);
+  const report=buildExportData(exportFormat);
+  const wb=XLSX.utils.book_new();
+  const summaryRows=[
+   ["SHIFTLOG — FULL PERIOD TIME REPORT"],
+   ["User Name",data.settings.userName],
+   ["Report Period",dateLabel(report.from)+" — "+dateLabel(report.to)],
+   ["Time Format",exportFormat==="12"?"12-hour (AM/PM)":"24-hour"],
+   ["Generated At",new Date().toLocaleString("en-GB")],
+   [],
+   ["PERIOD SUMMARY"],
+   ["Calendar Days",report.calendarDays,"Work Days",report.workDayCount,"Off Days",report.offDayCount],
+   ["Holidays",report.holidayCount,"No Entry Days",report.noEntryCount,"Recorded Shifts",report.shiftCount],
+   ["Shift Hours",report.shiftHours,"Extra Hours",report.extraHours,"Total Working Hours",report.totalHours],
+   ["Standard Hours",report.standardHours,"Overtime Hours",report.overtimeHours,"Average Hours / Work Day",Number(report.averageHours.toFixed(2))],
+   [],
+   ["BRANCH SUMMARY"],
+   ["Branch","Shifts","Standard Hours","Shift Hours","Extra Hours","Total Hours"],
+   ...report.branchRows.map(b=>[b.Branch,b.Shifts,b["Standard Hours"],b["Shift Hours"],b["Extra Hours"],b["Total Hours"]])
+  ];
+  const summarySheet=XLSX.utils.aoa_to_sheet(summaryRows);
+  summarySheet["!cols"]=[{wch:25},{wch:14},{wch:18},{wch:18},{wch:18},{wch:18}];
+  XLSX.utils.book_append_sheet(wb,summarySheet,"Period Summary");
+  const detailSheet=XLSX.utils.aoa_to_sheet([
+   ["SHIFTLOG — DAILY WORK LOG"],
+   ["User Name",data.settings.userName],
+   ["Report Period",dateLabel(report.from)+" — "+dateLabel(report.to)],
+   ["Time Format",exportFormat==="12"?"12-hour (AM/PM)":"24-hour"],
+   [],
+   ["ALL DATES IN SELECTED PERIOD"],
+   [],
+   Object.keys(report.rows[0]||{Date:"",Day:"","User Name":"","Status":"","Branch":"","Shift":"","Start":"","End":"","Shift Hours":"","Extra Hours":"","Daily Total Hours":"","Daily Overtime":"",Notes:""})
+  ]);
+  if(report.rows.length)XLSX.utils.sheet_add_json(detailSheet,report.rows,{origin:"A9",skipHeader:true});
+  detailSheet["!cols"]=[{wch:14},{wch:13},{wch:23},{wch:13},{wch:20},{wch:15},{wch:14},{wch:14},{wch:14},{wch:14},{wch:18},{wch:17},{wch:32}];
+  XLSX.utils.book_append_sheet(wb,detailSheet,"Daily Time Log");
+  XLSX.writeFile(wb,"ShiftLog-"+period+"-full-report.xlsx");
+  setExportOpen(false);
  };
  const exportPdf=()=>{
-  const doc=new jsPDF({orientation:"landscape"});doc.setFontSize(18);doc.text("ShiftLog — Time Report",14,16);doc.setFontSize(10);
-  doc.text("User: "+data.settings.userName,14,24);doc.text("Generated: "+new Date().toLocaleString("en-GB"),14,30);
-  doc.text("Time format: "+(exportFormat==="12"?"12-hour":"24-hour"),14,36);
-  doc.text("Work days: "+workDays(reportRecords)+"   Off / holidays: "+offDays(reportRecords)+"   Total hours: "+(sumMinutes(reportRecords)/60).toFixed(2)+"   Overtime: "+(sumOvertime(reportRecords)/60).toFixed(2),14,43);
-  const rows=reportRows(exportFormat);
-  autoTable(doc,{startY:50,head:[["Date","Type","Branch","Shift","Start","End","Standard h","Extra h","Total h","Overtime h","Notes"]],body:rows.map(r=>[r.Date,r.Type,r.Branch,r.Shift,r.Start,r.End,r["Standard Hours"],r["Extra Hours"],r["Total Hours"],r["Overtime Hours"],r.Notes]),styles:{fontSize:8,cellPadding:2},headStyles:{fillColor:[30,150,110]}});
-  doc.save("ShiftLog-"+period+"-report.pdf");setExportOpen(false);
+  const report=buildExportData(exportFormat);
+  const doc=new jsPDF({orientation:"landscape",format:"a4"});
+  doc.setFont("helvetica","bold");
+  doc.setFontSize(19);
+  doc.text("SHIFTLOG — FULL PERIOD TIME REPORT",12,15);
+  doc.setFont("helvetica","normal");
+  doc.setFontSize(9);
+  doc.text("User Name: "+(data.settings.userName||"Not set"),12,22);
+  doc.text("Report Period: "+dateLabel(report.from)+" — "+dateLabel(report.to),12,28);
+  doc.text("Time Format: "+(exportFormat==="12"?"12-hour (AM/PM)":"24-hour"),12,34);
+  doc.text("Generated: "+new Date().toLocaleString("en-GB"),12,40);
+  autoTable(doc,{
+   startY:45,
+   head:[["PERIOD SUMMARY","DAYS","HOURS"]],
+   body:[
+    ["Calendar Days",String(report.calendarDays),""],
+    ["Work Days",String(report.workDayCount),""],
+    ["Off Days",String(report.offDayCount),""],
+    ["Holidays",String(report.holidayCount),""],
+    ["No Entry Days",String(report.noEntryCount),""],
+    ["Recorded Shifts",String(report.shiftCount),""],
+    ["Shift Hours","",report.shiftHours.toFixed(2)],
+    ["Extra Hours","",report.extraHours.toFixed(2)],
+    ["Total Working Hours","",report.totalHours.toFixed(2)],
+    ["Standard Hours","",report.standardHours.toFixed(2)],
+    ["Overtime Hours","",report.overtimeHours.toFixed(2)],
+    ["Average Hours / Work Day","",report.averageHours.toFixed(2)]
+   ],
+   theme:"grid",styles:{fontSize:8,cellPadding:2.2},
+   headStyles:{fillColor:[33,105,145],textColor:255},
+   margin:{left:12,right:12}
+  });
+  let y=(doc as jsPDF&{lastAutoTable?:{finalY:number}}).lastAutoTable?.finalY||110;
+  if(report.branchRows.length){
+   autoTable(doc,{
+    startY:y+6,
+    head:[["BRANCH SUMMARY","SHIFTS","STANDARD H","SHIFT H","EXTRA H","TOTAL H"]],
+    body:report.branchRows.map(b=>[b.Branch,b.Shifts,b["Standard Hours"].toFixed(2),b["Shift Hours"].toFixed(2),b["Extra Hours"].toFixed(2),b["Total Hours"].toFixed(2)]),
+    theme:"grid",styles:{fontSize:7.5,cellPadding:2},
+    headStyles:{fillColor:[38,116,96],textColor:255},
+    margin:{left:12,right:12}
+   });
+   y=(doc as jsPDF&{lastAutoTable?:{finalY:number}}).lastAutoTable?.finalY||y;
+  }
+  autoTable(doc,{
+   startY:y+8,
+   head:[["Date","Day","User Name","Status","Branch","Shift","Start","End","Shift H","Extra H","Daily Total","Daily OT","Notes"]],
+   body:report.rows.map(r=>[
+    r.Date,r.Day,r["User Name"],r.Status,r.Branch,r.Shift,r.Start,r.End,
+    r["Shift Hours"]===""?"":Number(r["Shift Hours"]).toFixed(2),
+    r["Extra Hours"]===""?"":Number(r["Extra Hours"]).toFixed(2),
+    r["Daily Total Hours"]===""?"":Number(r["Daily Total Hours"]).toFixed(2),
+    r["Daily Overtime"]===""?"":Number(r["Daily Overtime"]).toFixed(2),r.Notes
+   ]),
+   theme:"grid",
+   styles:{fontSize:6.3,cellPadding:1.7,overflow:"linebreak",valign:"middle"},
+   headStyles:{fillColor:[38,116,160],textColor:255,fontSize:6.4},
+   alternateRowStyles:{fillColor:[240,245,249]},
+   columnStyles:{
+    0:{cellWidth:17},1:{cellWidth:17},2:{cellWidth:27},3:{cellWidth:14},
+    4:{cellWidth:23},5:{cellWidth:17},6:{cellWidth:14},7:{cellWidth:14},
+    8:{cellWidth:13},9:{cellWidth:13},10:{cellWidth:17},11:{cellWidth:14},12:{cellWidth:"auto"}
+   },
+   margin:{left:8,right:8,top:10,bottom:12},
+   didDrawPage:()=>{
+    doc.setFontSize(7);
+    doc.setTextColor(110);
+    doc.text("ShiftLog · Created by Madhuranga Yasanath",8,doc.internal.pageSize.getHeight()-5);
+    doc.text("Page "+doc.getNumberOfPages(),doc.internal.pageSize.getWidth()-22,doc.internal.pageSize.getHeight()-5);
+   }
+  });
+  doc.save("ShiftLog-"+period+"-full-report.pdf");
+  setExportOpen(false);
  };
-
+ 
  const cells=useMemo(()=>{
   const first=monthFirst(month),offset=(first.getDay()-(data.settings.weekStartsOn==="sunday"?0:1)+7)%7,count=new Date(month.getFullYear(),month.getMonth()+1,0).getDate();
   return [...Array(offset).fill(null),...Array.from({length:count},(_,i)=>i+1)];
