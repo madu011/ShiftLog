@@ -16,7 +16,8 @@ const monthString=(d:Date)=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(
 const minutes=(r:DayRecord)=>r.type==="work"?durationMinutes(r.startTime,r.endTime)+r.extraMinutes:0;
 const overtime=(r:DayRecord)=>Math.max(0,minutes(r)-r.standardHours*60);
 const extraChoices=Array.from({length:49},(_,i)=>i*15);
-const weekdayNames=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const weekdayNamesMonday=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const weekdayNamesSunday=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 
 export default function App(){
  const [data,setData]=useState<AppData>(()=>loadData());
@@ -41,7 +42,7 @@ export default function App(){
  useEffect(()=>{const t=window.setInterval(()=>setNow(new Date()),30000);return()=>window.clearInterval(t);},[]);
  const recordsMap=useMemo(()=>new Map(data.records.map(r=>[r.date,r])),[data.records]);
  const branchOf=(branchId?:string)=>data.branches.find(b=>b.id===branchId);
- const selectedRecord=recordsMap.get(selectedDate);
+ const selectedRecord=recordsMap.get(selectedDate)||(data.settings.offWeekdays.includes(new Date(selectedDate+"T12:00:00").getDay())?{date:selectedDate,type:"off" as const,extraMinutes:0,standardHours:0,note:"Regular day off",updatedAt:""}:undefined);
  const branchName=(r:DayRecord)=>branchOf(r.branchId)?.name||"";
  const shiftName=(r:DayRecord)=>branchOf(r.branchId)?.shifts.find(s=>s.id===r.shiftId)?.name||"";
  const sumMinutes=(rs:DayRecord[])=>rs.reduce((n,r)=>n+minutes(r),0);
@@ -55,7 +56,8 @@ export default function App(){
   if(old)setDraft({...old});
   else{
    const b=data.branches[0],s=b?.shifts[0];
-   setDraft({date,type:"work",branchId:b?.id,shiftId:s?.id,startTime:s?.startTime||"",endTime:s?.endTime||"",extraMinutes:0,standardHours:b?.standardHours||0,note:"",updatedAt:new Date().toISOString()});
+   const isRegularOff=data.settings.offWeekdays.includes(new Date(date+"T12:00:00").getDay());
+   setDraft({date,type:isRegularOff?"off":"work",branchId:b?.id,shiftId:s?.id,startTime:s?.startTime||"",endTime:s?.endTime||"",extraMinutes:0,standardHours:b?.standardHours||0,note:"",updatedAt:new Date().toISOString()});
   }
   setEditing(true);
  };
@@ -109,10 +111,17 @@ export default function App(){
   const ref=new Date(reportDate+"T12:00:00");let start=new Date(ref),end=new Date(ref);
   if(period==="month"){start=new Date(ref.getFullYear(),ref.getMonth(),1);end=new Date(ref.getFullYear(),ref.getMonth()+1,0);}
   if(period==="year"){start=new Date(ref.getFullYear(),0,1);end=new Date(ref.getFullYear(),11,31);}
-  if(period==="week"){const offset=(ref.getDay()+6)%7;start.setDate(ref.getDate()-offset);end=new Date(start);end.setDate(start.getDate()+6);}
+  if(period==="week"){const offset=(ref.getDay()-(data.settings.weekStartsOn==="sunday"?0:1)+7)%7;start.setDate(ref.getDate()-offset);end=new Date(start);end.setDate(start.getDate()+6);}
   const fmt=(d:Date)=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
-  return data.records.filter(r=>r.date>=fmt(start)&&r.date<=fmt(end)).sort((a,b)=>a.date.localeCompare(b.date));
- },[data.records,period,reportDate]);
+  const explicit=data.records.filter(r=>r.date>=fmt(start)&&r.date<=fmt(end));
+  const recorded=new Set(explicit.map(r=>r.date));
+  const recurring:DayRecord[]=[];
+  for(const cursor=new Date(start);cursor<=end;cursor.setDate(cursor.getDate()+1)){
+   const date=fmt(cursor);
+   if(data.settings.offWeekdays.includes(cursor.getDay())&&!recorded.has(date))recurring.push({date,type:"off",extraMinutes:0,standardHours:0,note:"Regular day off",updatedAt:""});
+  }
+  return [...explicit,...recurring].sort((a,b)=>a.date.localeCompare(b.date));
+ },[data.records,data.settings.offWeekdays,data.settings.weekStartsOn,period,reportDate]);
  const reportRows=(format:"12"|"24")=>reportRecords.map(r=>({
   Date:dateLabel(r.date),Type:r.type==="work"?"Work":r.type==="off"?"Off":"Holiday",Branch:branchName(r),Shift:shiftName(r),
   Start:formatTime(r.startTime,format),End:formatTime(r.endTime,format),"Standard Hours":r.type==="work"?r.standardHours:0,
@@ -135,9 +144,10 @@ export default function App(){
  };
 
  const cells=useMemo(()=>{
-  const first=monthFirst(month),offset=(first.getDay()+6)%7,count=new Date(month.getFullYear(),month.getMonth()+1,0).getDate();
+  const first=monthFirst(month),offset=(first.getDay()-(data.settings.weekStartsOn==="sunday"?0:1)+7)%7,count=new Date(month.getFullYear(),month.getMonth()+1,0).getDate();
   return [...Array(offset).fill(null),...Array.from({length:count},(_,i)=>i+1)];
- },[month]);
+ },[month,data.settings.weekStartsOn]);
+ const calendarWeekdays=data.settings.weekStartsOn==="sunday"?weekdayNamesSunday:weekdayNamesMonday;
  const branchHours=data.branches.map(b=>({name:b.name,hours:reportRecords.filter(r=>r.type==="work"&&r.branchId===b.id).reduce((n,r)=>n+minutes(r),0)/60}));
  const dailyChart=reportRecords.filter(r=>r.type==="work").slice(-14).map(r=>({day:new Date(r.date+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short"}),hours:Number((minutes(r)/60).toFixed(2))}));
 
@@ -150,7 +160,7 @@ export default function App(){
    <div className="section-heading"><div><p className="eyebrow">YOUR SCHEDULE</p><h1>Calendar</h1><p className="muted">Select a date to add or edit a work record.</p></div><button className="icon-btn" onClick={()=>openDay(today())} aria-label="Add today's record"><Plus/></button></div>
    <div className="clock-card"><div><span className="eyebrow">LOCAL TIME</span><div className="live-time">{now.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:data.settings.timeFormat==="12"})}</div><span className="muted">{now.toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"})}</span></div><div className="clock-art"><AlarmClock size={48}/></div></div>
    <div className="calendar-card"><div className="month-heading"><button className="icon-btn small" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}><ChevronLeft/></button><h2>{month.toLocaleDateString("en-GB",{month:"long",year:"numeric"})}</h2><button className="icon-btn small" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}><ChevronRight/></button></div>
-    <div className="calendar-grid weekdays">{weekdayNames.map(w=><span key={w}>{w}</span>)}</div><div className="calendar-grid">{cells.map((day,i)=>{if(!day)return <div key={"empty"+i} className="calendar-empty"/>;const date=month.getFullYear()+"-"+String(month.getMonth()+1).padStart(2,"0")+"-"+String(day).padStart(2,"0");const r=recordsMap.get(date);return <button key={date} className={"day-cell "+(r?.type||"")+" "+(selectedDate===date?"selected ":"")+(date===today()?"today":"")} onClick={()=>openDay(date)}><span>{day}</span>{r&&<i/>}</button>;})}</div>
+    <div className="calendar-grid weekdays">{calendarWeekdays.map(w=><span key={w}>{w}</span>)}</div><div className="calendar-grid">{cells.map((day,i)=>{if(!day)return <div key={"empty"+i} className="calendar-empty"/>;const date=month.getFullYear()+"-"+String(month.getMonth()+1).padStart(2,"0")+"-"+String(day).padStart(2,"0");const r=recordsMap.get(date);const regularOff=!r&&data.settings.offWeekdays.includes(new Date(date+"T12:00:00").getDay());return <button key={date} className={"day-cell "+(r?.type||(regularOff?"off":""))+" "+(selectedDate===date?"selected ":"")+(date===today()?"today":"")} onClick={()=>openDay(date)}><span>{day}</span>{(r||regularOff)&&<i/>}</button>;})}</div>
     <div className="legend"><span><i className="dot work-dot"/>Work</span><span><i className="dot off-dot"/>Off</span><span><i className="dot holiday-dot"/>Holiday</span><span><i className="dot empty-dot"/>No entry</span></div>
    </div>
    <div className="detail-card"><div className="detail-title"><div><span className="eyebrow">SELECTED DAY</span><h2>{dateLabel(selectedDate,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</h2></div><button className="btn btn-secondary" onClick={()=>openDay(selectedDate)}><Pencil size={15}/>{selectedRecord?"Edit":"Add record"}</button></div>
@@ -172,6 +182,7 @@ export default function App(){
    <div className="section-heading"><div><p className="eyebrow">PERSONAL SETTINGS</p><h1>Configure</h1><p className="muted">Set up branches and shift templates once.</p></div><Settings2 className="heading-icon"/></div>
    <div className="settings-card"><div className="card-heading"><div><h3>Profile</h3><span className="muted">Report owner details</span></div><UserRound className="subtle-icon"/></div><label className="field-label">Display name<input value={data.settings.userName} onChange={e=>setData(p=>({...p,settings:{...p.settings,userName:e.target.value}}))} placeholder="Your name"/></label></div>
    <div className="settings-card"><div className="card-heading"><div><h3>Time format</h3><span className="muted">Calendar and on-screen display</span></div><Clock3 className="subtle-icon"/></div><div className="radio-row"><button className={data.settings.timeFormat==="12"?"choice active":"choice"} onClick={()=>setData(p=>({...p,settings:{...p.settings,timeFormat:"12"}}))}>12-hour<small>07:00 AM</small></button><button className={data.settings.timeFormat==="24"?"choice active":"choice"} onClick={()=>setData(p=>({...p,settings:{...p.settings,timeFormat:"24"}}))}>24-hour<small>07:00</small></button></div><label className="field-label">Week starts on<select value={data.settings.weekStartsOn} onChange={e=>setData(p=>({...p,settings:{...p.settings,weekStartsOn:e.target.value as "monday"|"sunday"}}))}><option value="monday">Monday</option><option value="sunday">Sunday</option></select></label></div>
+   <div className="settings-card"><div className="card-heading"><div><h3>Regular off days</h3><span className="muted">Select your recurring weekly days off.</span></div><CalendarDays className="subtle-icon"/></div><div className="offdays-grid">{[{label:"Sun",value:0},{label:"Mon",value:1},{label:"Tue",value:2},{label:"Wed",value:3},{label:"Thu",value:4},{label:"Fri",value:5},{label:"Sat",value:6}].map(d=><button key={d.value} className={data.settings.offWeekdays.includes(d.value)?"weekday-choice active":"weekday-choice"} onClick={()=>setData(p=>({...p,settings:{...p.settings,offWeekdays:p.settings.offWeekdays.includes(d.value)?p.settings.offWeekdays.filter(x=>x!==d.value):[...p.settings.offWeekdays,d.value].sort()}}))}>{d.label}</button>)}</div></div>
    <div className="section-subheading"><div><h2>Branches & shifts</h2><p className="muted">Each branch has its own standard hours and shift times.</p></div><button className="btn btn-primary" onClick={()=>setBranchDraft({id:newId(),name:"",standardHours:8,shifts:[{id:newId(),name:"1st",startTime:"",endTime:""},{id:newId(),name:"Middle",startTime:"",endTime:""},{id:newId(),name:"2nd",startTime:"",endTime:""}]})}><Plus size={16}/>Add branch</button></div>
    {data.branches.map(b=><div className="branch-card" key={b.id}><div className="branch-top"><div className="branch-icon"><Store/></div><div className="branch-info"><h3>{b.name}</h3><span>{b.standardHours} standard hours · {b.shifts.length} shift templates</span></div><button className="icon-btn small" onClick={()=>setBranchDraft({...b,shifts:b.shifts.map(s=>({...s}))})}><Pencil size={17}/></button><button className="icon-btn small danger" onClick={()=>removeBranch(b.id)}><Trash2 size={17}/></button></div><div className="shift-list">{b.shifts.map(s=><span key={s.id}>{s.name}<small>{s.startTime&&s.endTime?formatTime(s.startTime,data.settings.timeFormat)+" – "+formatTime(s.endTime,data.settings.timeFormat):"Set times"}</small></span>)}</div></div>)}
    <p className="helper"><ShieldCheck size={15}/> Saved days keep their original standard-hours value when templates change.</p>
