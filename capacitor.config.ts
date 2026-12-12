@@ -7,6 +7,13 @@ const config: CapacitorConfig = {
   android: {
     backgroundColor: "#090a0f",
     allowMixedContent: false
+  },
+  plugins: {
+    StatusBar: {
+      overlaysWebView: false,
+      style: "DARK",
+      backgroundColor: "#090a0f"
+    }
   }
 };
 
