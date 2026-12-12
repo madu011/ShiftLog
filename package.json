@@ -19,7 +19,8 @@
     "xlsx": "^0.18.5",
     "@capacitor/core": "^7.4.3",
     "@capacitor/android": "^7.4.3",
-    "@capacitor/browser": "^7.0.2"
+    "@capacitor/browser": "^7.0.2",
+    "@capacitor/status-bar": "^7.0.2"
   },
   "devDependencies": {
     "@types/react": "^18.3.18",
