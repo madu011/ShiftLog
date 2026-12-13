@@ -36,7 +36,7 @@ jobs:
       - name: Build web assets for Android
         run: npm run build
         env:
-          VITE_APP_VERSION: ${{ startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.0') && '1.0.0' || format('0.1.0-beta.{0}', github.run_number) }}
+          VITE_APP_VERSION: ${{ startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.1') && '1.0.0' || format('0.1.0-beta.{0}', github.run_number) }}
 
       - name: Generate Android project
         run: npx cap add android
@@ -65,7 +65,7 @@ jobs:
       - name: Configure in-app updater, version and stable signing
         run: python3 tools/configure_android_update.py
         env:
-          VITE_APP_VERSION: ${{ startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.0') && '1.0.0' || format('0.1.0-beta.{0}', github.run_number) }}
+          VITE_APP_VERSION: ${{ startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.1') && '1.0.0' || format('0.1.0-beta.{0}', github.run_number) }}
           ANDROID_VERSION_CODE: ${{ github.run_number }}
           ANDROID_KEYSTORE_PATH: ../shiftlog-upload-key.jks
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -97,25 +97,25 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish GitHub beta pre-release
+      - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.0') && 'v1.0.0' || format('v0.1.0-beta.{0}', github.run_number) }}
-          name: ${{ startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.0') && 'ShiftLog v1.0.0' || format('ShiftLog v0.1.0 Beta {0}', github.run_number) }}
+          tag_name: ${{ startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.1') && 'v1.0.1' || format('v0.1.0-beta.{0}', github.run_number) }}
+          name: ${{ startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.1') && 'ShiftLog v1.0.1' || format('ShiftLog v0.1.0 Beta {0}', github.run_number) }}
           target_commitish: ${{ github.sha }}
           body: |
-            ShiftLog Android beta build.
+            ShiftLog v1.0.1 stable Android release.
 
-            This beta APK is signed with the repository's stable Android signing key. Keep the GitHub Actions signing secrets unchanged so future APKs can update this installation. Export a JSON backup before installing updates.
+            This APK is signed with the repository's stable Android signing key. Keep the GitHub Actions signing secrets unchanged so future APKs can update this installation. Normal in-place updates are designed to preserve local app data; keep a separate JSON backup as an extra precaution.
 
-            Included: calendar work records, multiple shifts per day, branch and shift configuration, overtime/extra hours, reports, PDF/Excel export, and JSON backup/restore.
+            What's included: calendar records with saved-day details and direct shift entry for empty dates; smooth staggered animations for panels, dialogs, dropdowns and report content; multiple shifts per day; branch and shift configuration; overtime/extra hours; date-range reports; PDF/Excel export; and JSON backup/restore.
 
             To install, download ShiftLog.apk and approve the Android package installer.
           files: |
             ShiftLog.apk
             ShiftLog-debug.apk
-          prerelease: ${{ !startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.0') }}
+          prerelease: ${{ !startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.1') }}
           draft: false
-          make_latest: ${{ startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.0') }}
+          make_latest: ${{ startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.1') }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
