@@ -1,14 +1,38 @@
 import type {AppData,Branch} from "./types";
 const KEY="shiftlog:data:v1";
+const RECOVERY_KEY="shiftlog:data:recovery:v1";
 const makeId=()=>crypto.randomUUID();
 export function createStarterData():AppData{
  return {schemaVersion:1,settings:{userName:"",timeFormat:"24",weekStartsOn:"monday",offWeekdays:[]},branches:[],records:[]};
 }
 export function loadData():AppData{
- try{const raw=localStorage.getItem(KEY);return raw?validateAppData(JSON.parse(raw)):createStarterData();}
- catch{return createStarterData();}
+ const raw=localStorage.getItem(KEY);
+ if(raw){
+  try{return validateAppData(JSON.parse(raw));}
+  catch{
+   const recovery=localStorage.getItem(RECOVERY_KEY);
+   if(recovery){
+    try{const restored=validateAppData(JSON.parse(recovery));localStorage.setItem(KEY,recovery);return restored;}
+    catch{/* Keep both stored copies untouched if neither can be read. */}
+   }
+   throw new Error("ShiftLog could not read its saved data. The original local data has been kept; do not clear app storage. Restore from a JSON backup before continuing.");
+  }
+ }
+ const recovery=localStorage.getItem(RECOVERY_KEY);
+ if(recovery){
+  try{const restored=validateAppData(JSON.parse(recovery));localStorage.setItem(KEY,recovery);return restored;}
+  catch{/* No readable recovery copy. */}
+ }
+ return createStarterData();
 }
-export function saveData(data:AppData){localStorage.setItem(KEY,JSON.stringify(data));}
+export function saveData(data:AppData){
+ const serialized=JSON.stringify(data);
+ localStorage.setItem(KEY,serialized);
+ try{localStorage.setItem(RECOVERY_KEY,serialized);}catch{/* The primary data copy remains saved. */}
+}
+export function preserveBeforeRestore(data:AppData){
+ localStorage.setItem("shiftlog:data:before-restore:v1",JSON.stringify(data));
+}
 export function validateAppData(value:unknown):AppData{
  if(!value||typeof value!=="object")throw new Error("This is not a ShiftLog backup.");
  const v=value as Partial<AppData>;
