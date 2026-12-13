@@ -338,3 +338,43 @@ button:disabled{opacity:.45;cursor:not-allowed;filter:saturate(.5)}
   filter:none!important;
  }
 }
+
+
+/* Reliable mobile page and dialog scrolling across every app tab. */
+html,body,#root{
+ min-height:100%;
+}
+html{
+ overflow-x:clip;
+}
+body{
+ min-height:100dvh;
+ overflow-x:clip;
+}
+.app-shell{
+ min-height:100dvh;
+}
+
+/* Dialogs must sit above the fixed tab bar and own their vertical touch scroll. */
+.modal-backdrop{
+ z-index:120;
+ overflow-y:auto;
+ overscroll-behavior:contain;
+ padding-top:calc(var(--statusbar-inset,24px) + 12px);
+ padding-bottom:calc(14px + env(safe-area-inset-bottom,0px));
+}
+.modal-panel{
+ flex:0 1 auto;
+ min-height:0;
+ max-height:calc(100dvh - var(--statusbar-inset,24px) - env(safe-area-inset-bottom,0px) - 40px);
+ overflow-x:hidden;
+ overflow-y:auto;
+ overscroll-behavior-y:contain;
+ -webkit-overflow-scrolling:touch;
+ touch-action:pan-y;
+ scrollbar-width:thin;
+}
+.custom-select-options{
+ overscroll-behavior:contain;
+ -webkit-overflow-scrolling:touch;
+}
