@@ -5,7 +5,7 @@ import { FileOpener } from "@capacitor-community/file-opener";
 
 const RELEASES_API = "https://api.github.com/repos/madu011/ShiftLog/releases?per_page=30";
 const APK_MIME_TYPE = "application/vnd.android.package-archive";
-const APK_ASSET_NAME = "ShiftLog-debug.apk";
+const APK_ASSET_NAME = "ShiftLog.apk";
 
 export const APP_VERSION = import.meta.env.VITE_APP_VERSION || "0.0.0";
 
