@@ -121,13 +121,13 @@ export default function App(){
   if(!Capacitor.isNativePlatform())return;
   let active=true;
   const syncSystemBars=async()=>{
-   // Android 15+ enforces edge-to-edge. Keep the WebView behind the status bar
-   // and reserve its measured height in CSS so content never sits underneath it.
-   try{await StatusBar.setOverlaysWebView({overlay:true});}catch{}
+   // Prefer a non-overlay status bar where Android still supports it.
+   // Android 15+ may ignore this; a fixed CSS guard hides scrolling content.
+   try{await StatusBar.setOverlaysWebView({overlay:false});}catch{}
    try{await StatusBar.setStyle({style:StatusBarStyle.Dark});}catch{}
    try{
     const info=await StatusBar.getInfo();
-    const inset=Math.max(info.height||24,24);
+    const inset=info.overlays?Math.max(info.height||24,24):0;
     if(active)document.documentElement.style.setProperty("--statusbar-inset",`${inset}px`);
    }catch{if(active)document.documentElement.style.setProperty("--statusbar-inset","24px");}
   };
@@ -537,6 +537,7 @@ export default function App(){
  }
 
  return <main className="app-shell">
+  <div className="statusbar-guard" aria-hidden="true"/>
   <header className="topbar"><div className="brand"><div className="brand-icon"><img src="./icon.svg" alt="" /></div><div className="brand-copy"><strong>ShiftLog</strong><span className="brand-subtitle">WORK TIME TRACKER{data.settings.userName.trim()?` · ${data.settings.userName}`:""}</span></div></div><div className="top-date"><b>{now.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:data.settings.timeFormat==="12"})}</b><span>{now.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</span></div></header>
   {notice&&<div className="notice" role="status"><span>{notice}</span><button onClick={()=>setNotice("")} aria-label="Dismiss"><X size={16}/></button></div>}
   <section className="page-content page-enter" key={page}>
@@ -613,7 +614,7 @@ export default function App(){
   <nav className="bottom-nav" aria-label="Main navigation"><Nav active={page==="calendar"} label="Calendar" icon={<CalendarDays/>} onClick={()=>setPage("calendar")}/><Nav active={page==="reports"} label="Reports" icon={<Activity/>} onClick={()=>setPage("reports")}/><Nav active={page==="profile"} label="Profile" icon={<UserRound/>} onClick={()=>setPage("profile")}/><Nav active={page==="configure"} label="Settings" icon={<Settings2/>} onClick={()=>setPage("configure")}/><Nav active={page==="backup"} label="Backup" icon={<FileJson/>} onClick={()=>setPage("backup")}/></nav>
   <footer>ShiftLog <span>·</span> Created by Madhuranga Yasanath <span>·</span> v{APP_VERSION==="0.0.0"?"0.1.0":APP_VERSION}</footer>
 
-  {editing&&draft&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setEditing(false);}}><div className="modal-panel"><div className="modal-header"><div><p className="eyebrow">CALENDAR ENTRY</p><h2>{dateLabel(draft.date,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</h2></div><button className="icon-btn" onClick={()=>setEditing(false)}><X/></button></div>
+  {editing&&draft&&<div className="modal-backdrop calendar-entry-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setEditing(false);}}><div className="modal-panel calendar-entry-panel"><div className="modal-header"><div><p className="eyebrow">CALENDAR ENTRY</p><h2>{dateLabel(draft.date,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</h2></div><button className="icon-btn" onClick={()=>setEditing(false)}><X/></button></div>
    <SelectField label="Day type" value={draft.type} options={[{value:"work",label:"Work day",description:"Record working hours"},{value:"off",label:"Off day",description:"Weekly or personal day off"},{value:"holiday",label:"Holiday",description:"Public or personal holiday"}]} onChange={value=>setDraft({...draft,type:value as DayType,additionalShifts:value==="work"?(draft.additionalShifts||[]):[]})}/>
    {draft.type==="work"&&<>
     <div className="radio-row shift-mode-row">
