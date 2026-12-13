@@ -10,8 +10,10 @@ const config: CapacitorConfig = {
   },
   plugins: {
     StatusBar: {
-      // Use edge-to-edge consistently; the web app applies the status-bar inset.
-      overlaysWebView: true,
+      // Keep the WebView below the status bar where Android allows it.
+      // On Android 15+ the fixed web guard paints an opaque strip behind system icons.
+      overlaysWebView: false,
+      backgroundColor: "#090a0f",
       style: "DARK"
     }
   }
