@@ -247,6 +247,7 @@ export default function App(){
   if(!validReportRange)throw new Error("Choose a valid report date range first.");
   const startDate=new Date(reportStartDate+"T12:00:00");
   const endDate=new Date(reportEndDate+"T12:00:00");
+  const keyOf=(d:Date)=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
   const from=reportStartDate,to=reportEndDate;
   const rows:ExportRow[]=[];
   const branchTotals=new Map<string,{branch:string;shifts:number;standard:number;shiftMinutes:number;extraMinutes:number;totalMinutes:number}>();
