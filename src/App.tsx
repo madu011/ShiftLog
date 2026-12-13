@@ -339,6 +339,12 @@ export default function App(){
    Object.keys(report.rows[0]||{Date:"",Day:"","User Name":"","Status":"","Branch":"","Shift":"","Start":"","End":"","Shift Hours":"","Extra Hours":"","Daily Total Hours":"","Daily Overtime":"",Notes:""})
   ]);
   if(report.rows.length)XLSX.utils.sheet_add_json(detailSheet,report.rows,{origin:"A9",skipHeader:true});
+  const totalRowIndex=8+report.rows.length;
+  XLSX.utils.sheet_add_aoa(detailSheet,[["TOTAL PERIOD HOURS","","","","","","","","","","",Number(report.totalHours.toFixed(2)),""]],{origin:"A"+(9+report.rows.length)});
+  detailSheet["!merges"]=[...(detailSheet["!merges"]||[]),
+   {s:{r:totalRowIndex,c:0},e:{r:totalRowIndex,c:10}},
+   {s:{r:totalRowIndex,c:11},e:{r:totalRowIndex,c:12}}
+  ];
   detailSheet["!cols"]=[{wch:14},{wch:13},{wch:23},{wch:13},{wch:20},{wch:15},{wch:14},{wch:14},{wch:14},{wch:14},{wch:18},{wch:17},{wch:32}];
   XLSX.utils.book_append_sheet(wb,detailSheet,"Daily Time Log");
   XLSX.writeFile(wb,"ShiftLog-"+period+"-full-report.xlsx");
@@ -409,6 +415,26 @@ export default function App(){
     8:{cellWidth:13},9:{cellWidth:13},10:{cellWidth:17},11:{cellWidth:14},12:{cellWidth:"auto"}
    },
    margin:{left:8,right:8,top:10,bottom:12},
+   didDrawPage:()=>{
+    doc.setFontSize(7);
+    doc.setTextColor(110);
+    doc.text("ShiftLog · Created by Madhuranga Yasanath",8,doc.internal.pageSize.getHeight()-5);
+    doc.text("Page "+doc.getNumberOfPages(),doc.internal.pageSize.getWidth()-22,doc.internal.pageSize.getHeight()-5);
+   }
+  });
+  const finalTableY=(doc as jsPDF&{lastAutoTable?:{finalY:number}}).lastAutoTable?.finalY||45;
+  autoTable(doc,{
+   startY:finalTableY+8,
+   head:[["FINAL PERIOD TOTAL","HOURS"]],
+   body:[
+    ["Total Working Hours",report.totalHours.toFixed(2)],
+    ["Recorded Work Days",String(report.workDayCount)],
+    ["Recorded Shifts",String(report.shiftCount)],
+    ["Average Hours / Work Day",report.averageHours.toFixed(2)]
+   ],
+   theme:"grid",styles:{fontSize:9,cellPadding:3},
+   headStyles:{fillColor:[33,105,145],textColor:255},
+   margin:{left:12,right:12},
    didDrawPage:()=>{
     doc.setFontSize(7);
     doc.setTextColor(110);
