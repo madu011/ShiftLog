@@ -50,26 +50,42 @@ jobs:
       - name: Sync native Android project
         run: npx cap sync android
 
-      - name: Configure in-app updater and Android version
+      - name: Prepare stable Android signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::error::Set ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS, ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_PASSWORD in GitHub Actions secrets."
+            exit 1
+          fi
+          mkdir -p android
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/shiftlog-upload-key.jks
+          test -s android/shiftlog-upload-key.jks
+
+      - name: Configure in-app updater, version and stable signing
         run: python3 tools/configure_android_update.py
         env:
           VITE_APP_VERSION: "0.1.0-beta.${{ github.run_number }}"
           ANDROID_VERSION_CODE: ${{ github.run_number }}
+          ANDROID_KEYSTORE_PATH: shiftlog-upload-key.jks
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
-      - name: Build installable debug APK
+      - name: Build consistently signed Android APK
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
 
       - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk ShiftLog-debug.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk ShiftLog.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: ShiftLog-Android-APK
-          path: ShiftLog-debug.apk
+          path: ShiftLog.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -82,12 +98,12 @@ jobs:
           body: |
             ShiftLog Android beta build.
 
-            This is a testing pre-release signed with the CI debug/test certificate; it is not a production Play Store release. Android only accepts an in-place update when the signing certificate matches the installed app. Export a JSON backup before changing beta builds.
+            This beta APK is signed with the repository's stable Android signing key. Keep the GitHub Actions signing secrets unchanged so future APKs can update this installation. Export a JSON backup before installing updates.
 
             Included: calendar work records, multiple shifts per day, branch and shift configuration, overtime/extra hours, reports, PDF/Excel export, and JSON backup/restore.
 
-            To install, download ShiftLog-debug.apk and approve the Android package installer.
-          files: ShiftLog-debug.apk
+            To install, download ShiftLog.apk and approve the Android package installer.
+          files: ShiftLog.apk
           prerelease: true
           draft: false
           make_latest: false
