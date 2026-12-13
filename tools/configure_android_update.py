@@ -39,6 +39,35 @@ def main() -> None:
         raise SystemExit("Could not safely set Android version metadata in app/build.gradle.")
     gradle_file.write_text(gradle, encoding="utf-8")
 
+    # Use one persistent keystore for every CI build. This keeps the APK
+    # certificate stable so Android can install updates over the previous build.
+    keystore_path = os.environ.get("ANDROID_KEYSTORE_PATH", "").strip()
+    key_alias = os.environ.get("ANDROID_KEY_ALIAS", "").strip()
+    keystore_password = os.environ.get("ANDROID_KEYSTORE_PASSWORD", "")
+    key_password = os.environ.get("ANDROID_KEY_PASSWORD", "")
+    if not all((keystore_path, key_alias, keystore_password, key_password)):
+        raise SystemExit("Stable Android signing is required. Configure the four ANDROID_* signing secrets.")
+
+    signing_block = f"""
+// Stable CI signing: keep the corresponding GitHub Actions secrets unchanged.
+android {{
+    signingConfigs {{
+        stable {{
+            storeFile file(System.getenv("ANDROID_KEYSTORE_PATH"))
+            storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias System.getenv("ANDROID_KEY_ALIAS")
+            keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+        }}
+    }}
+    buildTypes.configureEach {{
+        signingConfig signingConfigs.stable
+    }}
+}}
+"""
+    if "signingConfigs {\n        stable {" not in gradle:
+        gradle = gradle.rstrip() + "\n\n" + signing_block
+        gradle_file.write_text(gradle, encoding="utf-8")
+
     manifest = manifest_file.read_text(encoding="utf-8")
     permission = "android.permission.REQUEST_INSTALL_PACKAGES"
     if permission not in manifest:
