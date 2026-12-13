@@ -74,6 +74,11 @@ jobs:
 
       - name: Build consistently signed Android APK
         working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ../shiftlog-upload-key.jks
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
