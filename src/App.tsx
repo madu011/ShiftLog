@@ -10,7 +10,7 @@ import type {AppData,Branch,DayRecord,DayType,WorkShiftEntry} from "./types";
 import {createStarterData,dateLabel,downloadText,durationMinutes,formatTime,hoursLabel,loadData,saveData,validateAppData} from "./storage";
 import {APP_VERSION,checkLatestAppUpdate,downloadAppUpdate,installDownloadedUpdate,isNewerAppVersion,type AppUpdate} from "./update";
 
-type Page="calendar"|"reports"|"configure"|"backup";
+type Page="calendar"|"reports"|"profile"|"configure"|"backup";
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
 const newId=()=>crypto.randomUUID();
 const monthFirst=(d:Date)=>new Date(d.getFullYear(),d.getMonth(),1);
@@ -146,6 +146,7 @@ export default function App(){
  const saveProfileName=()=>{
   const name=profileNameDraft.trim();
   if(!name){setNotice("Enter your name before saving your profile.");return;}
+  setProfileNameDraft(name);
   setData(p=>({...p,settings:{...p.settings,userName:name}}));
   setNotice("Profile name saved and added to your reports.");
  };
@@ -455,9 +456,19 @@ export default function App(){
    <div className="export-actions"><button className="btn btn-excel" onClick={()=>setExportOpen(true)}><FileSpreadsheet size={17}/>Export Excel</button><button className="btn btn-pdf" onClick={()=>setExportOpen(true)}><FileText size={17}/>Export PDF</button></div>
   </section>}
 
+  {page==="profile"&&<section className="profile-page">
+   <div className="section-heading"><div><p className="eyebrow">PERSONAL DETAILS</p><h1>Your profile</h1><p className="muted">Save your name once. It will appear on your exported work reports.</p></div><UserRound className="heading-icon"/></div>
+   <div className="settings-card profile-card">
+    <div className="card-heading"><div><h3>Profile name</h3><span className="muted">This device's report owner</span></div><UserRound className="subtle-icon"/></div>
+    <label className="field-label">Your name<input type="text" autoComplete="name" value={profileNameDraft} onChange={e=>setProfileNameDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")saveProfileName();}} placeholder="Enter your name" maxLength={60}/></label>
+    <button type="button" className="btn btn-primary profile-save" onClick={saveProfileName}><Check size={16}/>Save profile</button>
+    {data.settings.userName.trim()&&<div className="profile-saved"><span className="profile-check"><Check size={14}/></span><div><small>Saved profile · Used in reports</small><b>{data.settings.userName}</b></div></div>}
+   </div>
+   <p className="helper">Your name is saved locally on this device and is included in PDF and Excel reports. Use Backup to keep a copy when changing devices.</p>
+  </section>}
+
   {page==="configure"&&<section>
-   <div className="section-heading"><div><p className="eyebrow">PERSONAL SETTINGS</p><h1>Configure</h1><p className="muted">Set up branches and shift templates once.</p></div><Settings2 className="heading-icon"/></div>
-   <div className="settings-card profile-card"><div className="card-heading"><div><h3>Profile</h3><span className="muted">Report owner details</span></div><UserRound className="subtle-icon"/></div><label className="field-label">Display name<input value={profileNameDraft} onChange={e=>setProfileNameDraft(e.target.value)} placeholder="Your name" maxLength={60}/></label><button className="btn btn-primary profile-save" onClick={saveProfileName}><Check size={16}/>Set name</button>{data.settings.userName.trim()&&<div className="profile-saved"><span className="profile-check"><Check size={14}/></span><div><small>Active profile · Shown in reports</small><b>{data.settings.userName}</b></div></div>}</div>
+   <div className="section-heading"><div><p className="eyebrow">APP SETTINGS</p><h1>Settings</h1><p className="muted">Set up branches, shifts and calendar preferences.</p></div><Settings2 className="heading-icon"/></div>
    <div className="settings-card"><div className="card-heading"><div><h3>Time format</h3><span className="muted">Calendar and on-screen display</span></div><Clock3 className="subtle-icon"/></div><div className="radio-row"><button className={data.settings.timeFormat==="12"?"choice active":"choice"} onClick={()=>setData(p=>({...p,settings:{...p.settings,timeFormat:"12"}}))}>12-hour<small>07:00 AM</small></button><button className={data.settings.timeFormat==="24"?"choice active":"choice"} onClick={()=>setData(p=>({...p,settings:{...p.settings,timeFormat:"24"}}))}>24-hour<small>07:00</small></button></div><label className="field-label">Week starts on<select value={data.settings.weekStartsOn} onChange={e=>setData(p=>({...p,settings:{...p.settings,weekStartsOn:e.target.value as "monday"|"sunday"}}))}><option value="monday">Monday</option><option value="sunday">Sunday</option></select></label></div>
    <div className="settings-card"><div className="card-heading"><div><h3>Regular off days</h3><span className="muted">Select your recurring weekly days off.</span></div><CalendarDays className="subtle-icon"/></div><div className="offdays-grid">{[{label:"Sun",value:0},{label:"Mon",value:1},{label:"Tue",value:2},{label:"Wed",value:3},{label:"Thu",value:4},{label:"Fri",value:5},{label:"Sat",value:6}].map(d=><button key={d.value} className={data.settings.offWeekdays.includes(d.value)?"weekday-choice active":"weekday-choice"} onClick={()=>setData(p=>({...p,settings:{...p.settings,offWeekdays:p.settings.offWeekdays.includes(d.value)?p.settings.offWeekdays.filter(x=>x!==d.value):[...p.settings.offWeekdays,d.value].sort()}}))}>{d.label}</button>)}</div></div>
    <div className="section-subheading"><div><h2>Branches & shifts</h2><p className="muted">Each branch has its own standard hours and shift times.</p></div><button className="btn btn-primary" onClick={()=>setBranchDraft({id:newId(),name:"",standardHours:8,shifts:[{id:newId(),name:"1st",startTime:"",endTime:""},{id:newId(),name:"Middle",startTime:"",endTime:""},{id:newId(),name:"2nd",startTime:"",endTime:""}]})}><Plus size={16}/>Add branch</button></div>
@@ -484,7 +495,7 @@ export default function App(){
   </section>}
   </section>
 
-  <nav className="bottom-nav"><Nav active={page==="calendar"} label="Calendar" icon={<CalendarDays/>} onClick={()=>setPage("calendar")}/><Nav active={page==="reports"} label="Reports" icon={<Activity/>} onClick={()=>setPage("reports")}/><Nav active={page==="configure"} label="Configure" icon={<Settings2/>} onClick={()=>setPage("configure")}/><Nav active={page==="backup"} label="Backup" icon={<FileJson/>} onClick={()=>setPage("backup")}/></nav>
+  <nav className="bottom-nav" aria-label="Main navigation"><Nav active={page==="calendar"} label="Calendar" icon={<CalendarDays/>} onClick={()=>setPage("calendar")}/><Nav active={page==="reports"} label="Reports" icon={<Activity/>} onClick={()=>setPage("reports")}/><Nav active={page==="profile"} label="Profile" icon={<UserRound/>} onClick={()=>setPage("profile")}/><Nav active={page==="configure"} label="Settings" icon={<Settings2/>} onClick={()=>setPage("configure")}/><Nav active={page==="backup"} label="Backup" icon={<FileJson/>} onClick={()=>setPage("backup")}/></nav>
   <footer>ShiftLog <span>·</span> Created by Madhuranga Yasanath <span>·</span> v{APP_VERSION==="0.0.0"?"0.1.0":APP_VERSION}</footer>
 
   {editing&&draft&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setEditing(false);}}><div className="modal-panel"><div className="modal-header"><div><p className="eyebrow">CALENDAR ENTRY</p><h2>{dateLabel(draft.date,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</h2></div><button className="icon-btn" onClick={()=>setEditing(false)}><X/></button></div>
@@ -533,5 +544,5 @@ function Stat({icon,label,value,accent}:{icon:React.ReactNode;label:string;value
  return <div className={"stat-card "+accent}><div className="stat-icon">{icon}</div><span>{label}</span><strong>{value}</strong></div>;
 }
 function Nav({active,label,icon,onClick}:{active:boolean;label:string;icon:React.ReactNode;onClick:()=>void}){
- return <button className={active?"nav-item active":"nav-item"} onClick={onClick}>{icon}<span>{label}</span></button>;
+ return <button type="button" className={active?"nav-item active":"nav-item"} aria-current={active?"page":undefined} onClick={onClick}>{icon}<span>{label}</span></button>;
 }
