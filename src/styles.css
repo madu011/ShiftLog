@@ -274,3 +274,67 @@ button:disabled{opacity:.45;cursor:not-allowed;filter:saturate(.5)}
   animation:none!important;opacity:1!important;transform:none!important;filter:none!important;
  }
 }
+
+
+/* Opaque status-bar guard: stays fixed while the document scrolls underneath it. */
+.statusbar-guard{
+ position:fixed;
+ z-index:999;
+ top:0;
+ left:0;
+ right:0;
+ height:var(--statusbar-inset,24px);
+ min-height:var(--statusbar-inset,24px);
+ background:#090a0f;
+ pointer-events:none;
+}
+
+/* Deliberate, slower entrance for the calendar entry sheet. */
+.modal-backdrop.calendar-entry-backdrop{
+ animation:calendarEntryBackdropIn .36s ease-out both;
+}
+.modal-panel.calendar-entry-panel{
+ transform-origin:bottom center;
+ animation:calendarEntryPanelIn .66s cubic-bezier(.16,.84,.2,1) both;
+ will-change:transform,opacity,filter;
+}
+.modal-panel.calendar-entry-panel>*{
+ opacity:0;
+ animation:calendarEntryContentIn .42s cubic-bezier(.2,.78,.22,1) both;
+}
+.modal-panel.calendar-entry-panel>:nth-child(1){animation-delay:.08s}
+.modal-panel.calendar-entry-panel>:nth-child(2){animation-delay:.15s}
+.modal-panel.calendar-entry-panel>:nth-child(3){animation-delay:.22s}
+.modal-panel.calendar-entry-panel>:nth-child(4){animation-delay:.29s}
+.modal-panel.calendar-entry-panel>:nth-child(5){animation-delay:.34s}
+.modal-panel.calendar-entry-panel>:nth-child(6){animation-delay:.39s}
+.modal-panel.calendar-entry-panel>:nth-child(7){animation-delay:.44s}
+.modal-panel.calendar-entry-panel>:nth-child(8){animation-delay:.49s}
+.modal-panel.calendar-entry-panel>:nth-child(9){animation-delay:.54s}
+.modal-panel.calendar-entry-panel>:nth-child(10){animation-delay:.59s}
+@keyframes calendarEntryBackdropIn{
+ from{opacity:0}
+ to{opacity:1}
+}
+@keyframes calendarEntryPanelIn{
+ 0%{opacity:0;transform:translate3d(0,38px,0) scale(.965);filter:blur(5px)}
+ 72%{opacity:1;filter:blur(.25px)}
+ 100%{opacity:1;transform:translate3d(0,0,0) scale(1);filter:blur(0)}
+}
+@keyframes calendarEntryContentIn{
+ from{opacity:0;transform:translate3d(0,12px,0)}
+ to{opacity:1;transform:translate3d(0,0,0)}
+}
+
+/* Reduced-motion accessibility keeps every control immediately readable. */
+@media(prefers-reduced-motion:reduce){
+ .statusbar-guard{animation:none!important}
+ .modal-backdrop.calendar-entry-backdrop,
+ .modal-panel.calendar-entry-panel,
+ .modal-panel.calendar-entry-panel>*{
+  animation:none!important;
+  opacity:1!important;
+  transform:none!important;
+  filter:none!important;
+ }
+}
