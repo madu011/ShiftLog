@@ -36,7 +36,7 @@ jobs:
       - name: Build web assets for Android
         run: npm run build
         env:
-          VITE_APP_VERSION: ${{ startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.1') && '1.0.0' || format('0.1.0-beta.{0}', github.run_number) }}
+          VITE_APP_VERSION: ${{ startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.1') && '1.0.1' || format('0.1.0-beta.{0}', github.run_number) }}
 
       - name: Generate Android project
         run: npx cap add android
@@ -65,7 +65,7 @@ jobs:
       - name: Configure in-app updater, version and stable signing
         run: python3 tools/configure_android_update.py
         env:
-          VITE_APP_VERSION: ${{ startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.1') && '1.0.0' || format('0.1.0-beta.{0}', github.run_number) }}
+          VITE_APP_VERSION: ${{ startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.1') && '1.0.1' || format('0.1.0-beta.{0}', github.run_number) }}
           ANDROID_VERSION_CODE: ${{ github.run_number }}
           ANDROID_KEYSTORE_PATH: ../shiftlog-upload-key.jks
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
