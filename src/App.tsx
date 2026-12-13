@@ -59,8 +59,8 @@ export default function App(){
  const [draft,setDraft]=useState<DayRecord|null>(null);
  const [editing,setEditing]=useState(false);
  const [branchDraft,setBranchDraft]=useState<Branch|null>(null);
- const [period,setPeriod]=useState<"week"|"month"|"year">("month");
- const [reportDate,setReportDate]=useState(today());
+ const [reportStartDate,setReportStartDate]=useState(()=>today().slice(0,7)+"-01");
+ const [reportEndDate,setReportEndDate]=useState(today());
  const [exportFormat,setExportFormat]=useState<"12"|"24">("24");
  const [exportOpen,setExportOpen]=useState(false);
  const [notice,setNotice]=useState("");
@@ -215,43 +215,39 @@ export default function App(){
   if(!pendingImport)return;setData(pendingImport);setProfileNameDraft(pendingImport.settings.userName);setPendingImport(null);setPage("calendar");setNotice("Backup restored.");
  };
 
- const reportRecords=useMemo(()=>{
-  const ref=new Date(reportDate+"T12:00:00");let start=new Date(ref),end=new Date(ref);
-  if(period==="month"){start=new Date(ref.getFullYear(),ref.getMonth(),1);end=new Date(ref.getFullYear(),ref.getMonth()+1,0);}
-  if(period==="year"){start=new Date(ref.getFullYear(),0,1);end=new Date(ref.getFullYear(),11,31);}
-  if(period==="week"){const offset=(ref.getDay()-(data.settings.weekStartsOn==="sunday"?0:1)+7)%7;start.setDate(ref.getDate()-offset);end=new Date(start);end.setDate(start.getDate()+6);}
+ const validReportRange=Boolean(reportStartDate&&reportEndDate&&reportStartDate<=reportEndDate);
+ const reportDayRows=useMemo(()=>{
+  if(!validReportRange)return [] as {date:string;record:DayRecord|null}[];
+  const result:{date:string;record:DayRecord|null}[]=[];
+  const start=new Date(reportStartDate+"T12:00:00");
+  const end=new Date(reportEndDate+"T12:00:00");
   const fmt=(d:Date)=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
-  const explicit=data.records.filter(r=>r.date>=fmt(start)&&r.date<=fmt(end));
-  const recorded=new Set(explicit.map(r=>r.date));
-  const recurring:DayRecord[]=[];
   for(const cursor=new Date(start);cursor<=end;cursor.setDate(cursor.getDate()+1)){
    const date=fmt(cursor);
-   if(data.settings.offWeekdays.includes(cursor.getDay())&&!recorded.has(date))recurring.push({date,type:"off",extraMinutes:0,standardHours:0,note:"Regular day off",updatedAt:""});
+   const saved=recordsMap.get(date);
+   const record=saved||(
+    data.settings.offWeekdays.includes(cursor.getDay())
+     ?{date,type:"off" as const,extraMinutes:0,standardHours:0,note:"Regular day off",updatedAt:""}
+     :null
+   );
+   result.push({date,record});
   }
-  return [...explicit,...recurring].sort((a,b)=>a.date.localeCompare(b.date));
- },[data.records,data.settings.offWeekdays,data.settings.weekStartsOn,period,reportDate]);
+  return result;
+ },[validReportRange,reportStartDate,reportEndDate,recordsMap,data.settings.offWeekdays]);
+ const reportRecords=useMemo(
+  ()=>reportDayRows.flatMap(day=>day.record?[day.record]:[]),
+  [reportDayRows]
+ );
  type ExportRow = {
   Date:string; Day:string; "User Name":string; Status:string; Branch:string; Shift:string;
   Start:string; End:string; "Shift Hours":number|string; "Overlap Deducted":number|string; "Extra Hours":number|string;
   "Daily Total Hours":number|string; "Daily Overtime":number|string; Notes:string;
  };
  const buildExportData=(format:"12"|"24")=>{
-  const reference=new Date(reportDate+"T12:00:00");
-  let startDate=new Date(reference),endDate=new Date(reference);
-  if(period==="month"){
-   startDate=new Date(reference.getFullYear(),reference.getMonth(),1,12);
-   endDate=new Date(reference.getFullYear(),reference.getMonth()+1,0,12);
-  }else if(period==="year"){
-   startDate=new Date(reference.getFullYear(),0,1,12);
-   endDate=new Date(reference.getFullYear(),11,31,12);
-  }else{
-   const offset=(reference.getDay()-(data.settings.weekStartsOn==="sunday"?0:1)+7)%7;
-   startDate.setDate(reference.getDate()-offset);
-   endDate=new Date(startDate);
-   endDate.setDate(startDate.getDate()+6);
-  }
-  const keyOf=(d:Date)=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
-  const from=keyOf(startDate),to=keyOf(endDate);
+  if(!validReportRange)throw new Error("Choose a valid report date range first.");
+  const startDate=new Date(reportStartDate+"T12:00:00");
+  const endDate=new Date(reportEndDate+"T12:00:00");
+  const from=reportStartDate,to=reportEndDate;
   const rows:ExportRow[]=[];
   const branchTotals=new Map<string,{branch:string;shifts:number;standard:number;shiftMinutes:number;extraMinutes:number;totalMinutes:number}>();
   let calendarDays=0,workDayCount=0,offDayCount=0,holidayCount=0,noEntryCount=0;
@@ -386,7 +382,7 @@ export default function App(){
   ];
   detailSheet["!cols"]=[{wch:14},{wch:13},{wch:23},{wch:13},{wch:20},{wch:15},{wch:14},{wch:14},{wch:14},{wch:17},{wch:14},{wch:18},{wch:17},{wch:32}];
   XLSX.utils.book_append_sheet(wb,detailSheet,"Daily Time Log");
-  XLSX.writeFile(wb,"ShiftLog-"+period+"-full-report.xlsx");
+  XLSX.writeFile(wb,"ShiftLog-"+report.from+"-to-"+report.to+"-full-report.xlsx");
   setExportOpen(false);
  };
  const exportPdf=()=>{
@@ -482,7 +478,7 @@ export default function App(){
     doc.text("Page "+doc.getNumberOfPages(),doc.internal.pageSize.getWidth()-22,doc.internal.pageSize.getHeight()-5);
    }
   });
-  doc.save("ShiftLog-"+period+"-full-report.pdf");
+  doc.save("ShiftLog-"+report.from+"-to-"+report.to+"-full-report.pdf");
   setExportOpen(false);
  };
  
@@ -492,9 +488,16 @@ export default function App(){
  },[month,data.settings.weekStartsOn]);
  const calendarWeekdays=data.settings.weekStartsOn==="sunday"?weekdayNamesSunday:weekdayNamesMonday;
  const branchHours=data.branches.map(b=>({name:b.name,hours:reportRecords.reduce((total,r)=>{const branchEntries=shiftEntries(r).filter(s=>s.branchId===b.id);return total+coveredShiftMinutes(branchEntries)+(r.branchId===b.id?r.extraMinutes:0);},0)/60}));
- const dailyChart=reportRecords.filter(r=>r.type==="work").slice(-14).map(r=>({day:new Date(r.date+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short"}),hours:Number((minutes(r)/60).toFixed(2))}));
- const reportTableRows:{record:DayRecord;shift:WorkShiftEntry|null;index:number}[]=[];
- for(const record of reportRecords){if(record.type==="work"){shiftEntries(record).forEach((shift,index)=>reportTableRows.push({record,shift,index}));}else{reportTableRows.push({record,shift:null,index:0});}}
+ const dailyChart=reportRecords.filter(r=>r.type==="work").map(r=>({day:new Date(r.date+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short"}),hours:Number((minutes(r)/60).toFixed(2))}));
+ const reportTableRows:{date:string;record:DayRecord|null;shift:WorkShiftEntry|null;index:number}[]=[];
+ for(const day of reportDayRows){
+  const record=day.record;
+  if(record?.type==="work"){
+   const entries=shiftEntries(record);
+   if(entries.length)entries.forEach((shift,index)=>reportTableRows.push({date:day.date,record,shift,index}));
+   else reportTableRows.push({date:day.date,record,shift:null,index:0});
+  }else reportTableRows.push({date:day.date,record,shift:null,index:0});
+ }
 
  return <main className="app-shell">
   <header className="topbar"><div className="brand"><div className="brand-icon"><img src="./icon.svg" alt="" /></div><div className="brand-copy"><strong>ShiftLog</strong><span className="brand-subtitle">WORK TIME TRACKER{data.settings.userName.trim()?` · ${data.settings.userName}`:""}</span></div></div><div className="top-date"><b>{now.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:data.settings.timeFormat==="12"})}</b><span>{now.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</span></div></header>
@@ -513,13 +516,19 @@ export default function App(){
   </section>}
 
   {page==="reports"&&<section>
-   <div className="section-heading"><div><p className="eyebrow">YOUR WORK ANALYTICS</p><h1>Reports</h1><p className="muted">Review your hours by week, month or year.</p></div><button className="icon-btn" onClick={()=>setExportOpen(true)} aria-label="Export report"><Download/></button></div>
-   <div className="filter-row"><div className="segmented">{(["week","month","year"] as const).map(p=><button key={p} className={period===p?"active":""} onClick={()=>setPeriod(p)}>{p[0].toUpperCase()+p.slice(1)}</button>)}</div><input className="date-input" type="date" value={reportDate} onChange={e=>setReportDate(e.target.value)}/></div>
-   <div className="stats-grid"><Stat icon={<CalendarDays/>} label="Work days" value={String(workDays(reportRecords))} accent="green"/><Stat icon={<CalendarDays/>} label="Off days" value={String(offDays(reportRecords))} accent="pink"/><Stat icon={<Clock3/>} label="Total hours" value={hoursLabel(sumMinutes(reportRecords))} accent="purple"/><Stat icon={<Activity/>} label="Overtime" value={hoursLabel(sumOvertime(reportRecords))} accent="blue"/></div>
-   <div className="chart-card"><div className="card-heading"><div><h3>Working hours</h3><span className="muted">Recent recorded work days</span></div><Activity className="subtle-icon"/></div>{dailyChart.length?<div className="chart-wrap"><ResponsiveContainer width="100%" height={220}><BarChart data={dailyChart}><CartesianGrid strokeDasharray="3 3" stroke="#262a37"/><XAxis dataKey="day" stroke="#85899a" tick={{fontSize:11}}/><YAxis stroke="#85899a" tick={{fontSize:11}}/><Tooltip contentStyle={{background:"#171a25",border:"1px solid #34394b",borderRadius:12,color:"#fff"}}/><Bar dataKey="hours" name="Hours" fill="#8b5cf6" radius={[6,6,0,0]}/></BarChart></ResponsiveContainer></div>:<div className="empty-state compact">No working-hour data for this period.</div>}</div>
-   <div className="chart-card"><div className="card-heading"><div><h3>Hours by branch</h3><span className="muted">Compare recorded branches</span></div><Store className="subtle-icon"/></div>{branchHours.some(b=>b.hours>0)?<div className="chart-wrap"><ResponsiveContainer width="100%" height={190}><PieChart><Pie data={branchHours.filter(b=>b.hours>0)} dataKey="hours" nameKey="name" cx="50%" cy="50%" innerRadius={52} outerRadius={78} paddingAngle={4}>{branchHours.filter(b=>b.hours>0).map((b,i)=><Cell key={b.name} fill={["#8b5cf6","#35c995","#e85b9f","#4b9de8"][i%4]}/>)}</Pie><Tooltip contentStyle={{background:"#171a25",border:"1px solid #34394b",borderRadius:12,color:"#fff"}}/></PieChart></ResponsiveContainer><div className="branch-legend">{branchHours.map((b,i)=><span key={b.name}><i style={{background:["#8b5cf6","#35c995","#e85b9f","#4b9de8"][i%4]}}/>{b.name}<b>{b.hours.toFixed(1)}h</b></span>)}</div></div>:<div className="empty-state compact">No branch hours in this period.</div>}</div>
-   <div className="chart-card"><div className="card-heading"><div><h3>Time report</h3><span className="muted">{reportRecords.length} saved entries</span></div><FileText className="subtle-icon"/></div>{reportRecords.length?<div className="table-wrap"><table><thead><tr><th>Date</th><th>Branch / Shift</th><th>Start</th><th>End</th><th>Shift hours</th><th>Overlap</th><th>Extra</th></tr></thead><tbody>{reportTableRows.map(({record:r,shift:s,index})=><tr key={r.date+"-"+index}><td>{dateLabel(r.date,{day:"numeric",month:"short"})}{s&&shiftEntries(r).length>1&&<small>Shift {index+1}</small>}</td><td>{s?<><b>{branchOf(s.branchId)?.name||"—"}</b><small>{branchOf(s.branchId)?.shifts.find(x=>x.id===s.shiftId)?.name||"—"}</small></>:<span className="red">{r.type==="off"?"Off":"Holiday"}</span>}</td><td>{s?formatTime(s.startTime,data.settings.timeFormat):"—"}</td><td>{s?formatTime(s.endTime,data.settings.timeFormat):"—"}</td><td>{s?hoursLabel(durationMinutes(s.startTime,s.endTime)):"—"}</td><td>{s&&index===0&&overlappingShiftMinutes(shiftEntries(r))>0?hoursLabel(overlappingShiftMinutes(shiftEntries(r))):"—"}</td><td>{index===0?hoursLabel(r.extraMinutes):"—"}</td></tr>)}</tbody></table></div>:<div className="empty-state compact">Add calendar records to see your report.</div>}</div>
-   <div className="export-actions"><button className="btn btn-excel" onClick={()=>setExportOpen(true)}><FileSpreadsheet size={17}/>Export Excel</button><button className="btn btn-pdf" onClick={()=>setExportOpen(true)}><FileText size={17}/>Export PDF</button></div>
+   <div className="section-heading"><div><p className="eyebrow">YOUR WORK ANALYTICS</p><h1>Reports</h1><p className="muted">Choose a date range to view and export every day in that period.</p></div><button className="icon-btn" onClick={()=>setExportOpen(true)} aria-label="Export report" disabled={!validReportRange}><Download/></button></div>
+   <div className="report-range-card">
+    <div className="report-range-fields">
+     <label className="field-label">From date<input type="date" value={reportStartDate} onChange={e=>setReportStartDate(e.target.value)}/></label>
+     <label className="field-label">To date<input type="date" value={reportEndDate} onChange={e=>setReportEndDate(e.target.value)}/></label>
+    </div>
+    {validReportRange?<p className="muted range-caption">Showing {dateLabel(reportStartDate)} – {dateLabel(reportEndDate)} · {reportDayRows.length} calendar days</p>:<p className="range-error">Please choose a valid date range. The start date must be before or equal to the end date.</p>}
+   </div>
+   <div className="stats-grid"><Stat icon={<CalendarDays/>} label="Work days" value={String(workDays(reportRecords))} accent="green"/><Stat icon={<CalendarDays/>} label="Off days" value={String(reportDayRows.filter(day=>day.record?.type==="off").length)} accent="pink"/><Stat icon={<Clock3/>} label="Total hours" value={hoursLabel(sumMinutes(reportRecords))} accent="purple"/><Stat icon={<Activity/>} label="Overtime" value={hoursLabel(sumOvertime(reportRecords))} accent="blue"/></div>
+   <div className="chart-card"><div className="card-heading"><div><h3>Working hours</h3><span className="muted">All recorded work days in this date range</span></div><Activity className="subtle-icon"/></div>{dailyChart.length?<div className="chart-wrap"><ResponsiveContainer width="100%" height={220}><BarChart data={dailyChart}><CartesianGrid strokeDasharray="3 3" stroke="#262a37"/><XAxis dataKey="day" stroke="#85899a" tick={{fontSize:11}}/><YAxis stroke="#85899a" tick={{fontSize:11}}/><Tooltip contentStyle={{background:"#171a25",border:"1px solid #34394b",borderRadius:12,color:"#fff"}}/><Bar dataKey="hours" name="Hours" fill="#8b5cf6" radius={[6,6,0,0]}/></BarChart></ResponsiveContainer></div>:<div className="empty-state compact">No working-hour data for this period.</div>}</div>
+   <div className="chart-card"><div className="card-heading"><div><h3>Hours by branch</h3><span className="muted">Compare recorded branches in this date range</span></div><Store className="subtle-icon"/></div>{branchHours.some(b=>b.hours>0)?<div className="chart-wrap"><ResponsiveContainer width="100%" height={190}><PieChart><Pie data={branchHours.filter(b=>b.hours>0)} dataKey="hours" nameKey="name" cx="50%" cy="50%" innerRadius={52} outerRadius={78} paddingAngle={4}>{branchHours.filter(b=>b.hours>0).map((b,i)=><Cell key={b.name} fill={["#8b5cf6","#35c995","#e85b9f","#4b9de8"][i%4]}/>)}</Pie><Tooltip contentStyle={{background:"#171a25",border:"1px solid #34394b",borderRadius:12,color:"#fff"}}/></PieChart></ResponsiveContainer><div className="branch-legend">{branchHours.map((b,i)=><span key={b.name}><i style={{background:["#8b5cf6","#35c995","#e85b9f","#4b9de8"][i%4]}}/>{b.name}<b>{b.hours.toFixed(1)}h</b></span>)}</div></div>:<div className="empty-state compact">No branch hours in this period.</div>}</div>
+   <div className="chart-card"><div className="card-heading"><div><h3>Full time report</h3><span className="muted">All {reportDayRows.length} dates · including off days, holidays and no-entry dates</span></div><FileText className="subtle-icon"/></div>{reportTableRows.length?<div className="table-wrap"><table><thead><tr><th>Date</th><th>Status</th><th>Branch</th><th>Shift</th><th>Start</th><th>End</th><th>Shift hours</th><th>Overlap</th><th>Extra</th><th>Daily total</th><th>Overtime</th><th>Notes</th></tr></thead><tbody>{reportTableRows.map(({date,record:r,shift:s,index})=><tr key={date+"-"+index}><td>{dateLabel(date,{day:"numeric",month:"short",year:"numeric"})}{s&&shiftEntries(r!).length>1&&<small>Shift {index+1}</small>}</td><td>{r?.type==="work"?"Work":r?.type==="off"?"Off":r?.type==="holiday"?"Holiday":"No Entry"}</td><td>{s?branchOf(s.branchId)?.name||"—":"—"}</td><td>{s?branchOf(s.branchId)?.shifts.find(x=>x.id===s.shiftId)?.name||"—":"—"}</td><td>{s?formatTime(s.startTime,data.settings.timeFormat):"—"}</td><td>{s?formatTime(s.endTime,data.settings.timeFormat):"—"}</td><td>{s?hoursLabel(durationMinutes(s.startTime,s.endTime)):"—"}</td><td>{r?.type==="work"&&index===0&&overlappingShiftMinutes(shiftEntries(r))>0?hoursLabel(overlappingShiftMinutes(shiftEntries(r))):"—"}</td><td>{r?.type==="work"&&index===0?hoursLabel(r.extraMinutes):"—"}</td><td>{r?.type==="work"&&index===0?hoursLabel(minutes(r)):"—"}</td><td>{r?.type==="work"&&index===0?hoursLabel(overtime(r)):"—"}</td><td>{r?.note||"—"}</td></tr>)}</tbody></table></div>:<div className="empty-state compact">Choose a valid date range to see the report.</div>}</div>
+   <div className="export-actions"><button className="btn btn-excel" disabled={!validReportRange} onClick={()=>setExportOpen(true)}><FileSpreadsheet size={17}/>Export Excel</button><button className="btn btn-pdf" disabled={!validReportRange} onClick={()=>setExportOpen(true)}><FileText size={17}/>Export PDF</button></div>
   </section>}
 
   {page==="profile"&&<section className="profile-page">
@@ -600,7 +609,7 @@ export default function App(){
    <p className="helper">Set actual shift times here. Calendar entries use these templates for quick selection.</p><div className="modal-actions"><button className="btn btn-secondary" onClick={()=>setBranchDraft(null)}>Cancel</button><button className="btn btn-primary" onClick={saveBranch}><Check size={16}/>Save branch</button></div>
   </div></div>}
 
-  {exportOpen&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setExportOpen(false);}}><div className="modal-panel small-modal"><div className="modal-header"><div><p className="eyebrow">REPORT EXPORT</p><h2>Choose time format</h2></div><button className="icon-btn" onClick={()=>setExportOpen(false)}><X/></button></div><p className="muted">Select how times should appear in the exported reports.</p><div className="radio-row"><button className={exportFormat==="12"?"choice active":"choice"} onClick={()=>setExportFormat("12")}>12-hour<small>07:00 AM</small></button><button className={exportFormat==="24"?"choice active":"choice"} onClick={()=>setExportFormat("24")}>24-hour<small>07:00</small></button></div><button className="btn btn-excel wide" onClick={exportExcel}><FileSpreadsheet size={17}/>Download Excel (.xlsx)</button><button className="btn btn-pdf wide" onClick={exportPdf}><FileText size={17}/>Download PDF (.pdf)</button></div></div>}
+  {exportOpen&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setExportOpen(false);}}><div className="modal-panel small-modal"><div className="modal-header"><div><p className="eyebrow">REPORT EXPORT</p><h2>Choose time format</h2></div><button className="icon-btn" onClick={()=>setExportOpen(false)}><X/></button></div><p className="muted">Export the complete selected date range, including the daily details and period totals.</p><div className="radio-row"><button className={exportFormat==="12"?"choice active":"choice"} onClick={()=>setExportFormat("12")}>12-hour<small>07:00 AM</small></button><button className={exportFormat==="24"?"choice active":"choice"} onClick={()=>setExportFormat("24")}>24-hour<small>07:00</small></button></div><button className="btn btn-excel wide" onClick={exportExcel} disabled={!validReportRange}><FileSpreadsheet size={17}/>Download Excel (.xlsx)</button><button className="btn btn-pdf wide" onClick={exportPdf} disabled={!validReportRange}><FileText size={17}/>Download PDF (.pdf)</button></div></div>}
 
   {pendingImport&&<div className="modal-backdrop"><div className="modal-panel small-modal"><div className="modal-header"><div><p className="eyebrow">RESTORE BACKUP</p><h2>Replace current data?</h2></div><button className="icon-btn" onClick={()=>setPendingImport(null)}><X/></button></div><p className="muted">This backup contains {pendingImport.branches.length} branches and {pendingImport.records.length} day records. Restoring replaces the data on this device.</p><div className="modal-actions"><button className="btn btn-secondary" onClick={()=>setPendingImport(null)}>Cancel</button><button className="btn btn-primary" onClick={restoreBackup}>Restore backup</button></div></div></div>}
  </main>;
