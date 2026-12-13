@@ -1,13 +1,15 @@
 import {useEffect,useMemo,useRef,useState} from "react";
 import { Capacitor } from "@capacitor/core";
+import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
+import { Share } from "@capacitor/share";
 import { StatusBar, Style as StatusBarStyle } from "@capacitor/status-bar";
-import {Activity,AlarmClock,CalendarDays,Check,ChevronLeft,ChevronRight,Clock3,CloudUpload,Download,FileJson,FileSpreadsheet,FileText,Pencil,Plus,Settings2,ShieldCheck,Store,Trash2,Upload,UserRound,X} from "lucide-react";
+import {Activity,AlarmClock,CalendarDays,Check,ChevronDown,ChevronLeft,ChevronRight,Clock3,CloudUpload,Download,FileJson,FileSpreadsheet,FileText,Pencil,Plus,Settings2,ShieldCheck,Store,Trash2,Upload,UserRound,X} from "lucide-react";
 import {Bar,BarChart,CartesianGrid,Cell,Pie,PieChart,ResponsiveContainer,Tooltip,XAxis,YAxis} from "recharts";
 import {jsPDF} from "jspdf";
 import autoTable from "jspdf-autotable";
 import * as XLSX from "xlsx";
 import type {AppData,Branch,DayRecord,DayType,WorkShiftEntry} from "./types";
-import {createStarterData,dateLabel,downloadText,durationMinutes,formatTime,hoursLabel,loadData,saveData,validateAppData} from "./storage";
+import {createStarterData,dateLabel,downloadText,durationMinutes,formatTime,hoursLabel,loadData,preserveBeforeRestore,saveData,validateAppData} from "./storage";
 import {APP_VERSION,checkLatestAppUpdate,downloadAppUpdate,installDownloadedUpdate,isNewerAppVersion,type AppUpdate} from "./update";
 
 type Page="calendar"|"reports"|"profile"|"configure"|"backup";
@@ -197,13 +199,29 @@ export default function App(){
   setData(p=>({...p,branches:p.branches.filter(b=>b.id!==branchId)}));setNotice("Branch removed.");
  };
 
- const makeBackup=()=>{
+ const makeBackup=async()=>{
   const output={...data,app:"ShiftLog",exportedAt:new Date().toISOString()};
   const name="shiftlog-backup-"+today()+".json";
-  const file=new File([JSON.stringify(output,null,2)],name,{type:"application/json"});
-  if(navigator.share&&navigator.canShare?.({files:[file]})){
-   navigator.share({title:"ShiftLog JSON backup",text:"Save this backup to Google Drive.",files:[file]}).then(()=>setNotice("Choose Google Drive in the share panel to save your backup.")).catch(()=>downloadText(name,JSON.stringify(output,null,2),"application/json"));
-  }else{downloadText(name,JSON.stringify(output,null,2),"application/json");setNotice("Backup downloaded. Upload this JSON file to Google Drive.");}
+  const serialized=JSON.stringify(output,null,2);
+  try{
+   if(Capacitor.isNativePlatform()){
+    const saved=await Filesystem.writeFile({path:name,directory:Directory.Cache,data:serialized,encoding:Encoding.UTF8});
+    await Share.share({title:"ShiftLog JSON backup",text:"Choose Files, Google Drive or another destination to save this backup.",files:[saved.uri],dialogTitle:"Save ShiftLog backup"});
+    setNotice("Backup ready. Choose Files, Drive or another storage location in the Android sharing panel.");
+    return;
+   }
+   const file=new File([serialized],name,{type:"application/json"});
+   if(navigator.share&&navigator.canShare?.({files:[file]})){
+    await navigator.share({title:"ShiftLog JSON backup",text:"Choose where to save your ShiftLog backup.",files:[file]});
+    setNotice("Choose a destination in the sharing panel to save your backup.");
+   }else{
+    downloadText(name,serialized,"application/json");
+    setNotice("Backup downloaded. Choose a folder in your browser download options.");
+   }
+  }catch(error){
+   const message=error instanceof Error?error.message:"Could not open the storage chooser.";
+   setNotice(message.toLowerCase().includes("cancel")?"Backup sharing cancelled. Your saved ShiftLog data has not changed.":"Backup could not be shared: "+message);
+  }
  };
  const readBackup=async(file?:File)=>{
   if(!file)return;
@@ -212,7 +230,10 @@ export default function App(){
   if(fileRef.current)fileRef.current.value="";
  };
  const restoreBackup=()=>{
-  if(!pendingImport)return;setData(pendingImport);setProfileNameDraft(pendingImport.settings.userName);setPendingImport(null);setPage("calendar");setNotice("Backup restored.");
+  if(!pendingImport)return;
+  try{preserveBeforeRestore(data);}
+  catch{setNotice("Could not create a safety copy of the current data. Restore was cancelled.");return;}
+  setData(pendingImport);setProfileNameDraft(pendingImport.settings.userName);setPendingImport(null);setPage("calendar");setNotice("Backup restored. A copy of the previous data was kept on this device.");
  };
 
  const validReportRange=Boolean(reportStartDate&&reportEndDate&&reportStartDate<=reportEndDate);
