@@ -121,13 +121,14 @@ export default function App(){
   if(!Capacitor.isNativePlatform())return;
   let active=true;
   const syncSystemBars=async()=>{
-   // Prefer a non-overlay status bar where Android still supports it.
-   // Android 15+ may ignore this; a fixed CSS guard hides scrolling content.
-   try{await StatusBar.setOverlaysWebView({overlay:false});}catch{}
+   // Use a consistent edge-to-edge layout on Android, including Android 15+.
+   // The fixed status-bar guard paints the system area; app-shell padding keeps
+   // the page content below it even when Android reports overlays=false.
+   try{await StatusBar.setOverlaysWebView({overlay:true});}catch{}
    try{await StatusBar.setStyle({style:StatusBarStyle.Dark});}catch{}
    try{
     const info=await StatusBar.getInfo();
-    const inset=info.overlays?Math.max(info.height||24,24):0;
+    const inset=Math.max(Number(info.height)||24,24);
     if(active)document.documentElement.style.setProperty("--statusbar-inset",`${inset}px`);
    }catch{if(active)document.documentElement.style.setProperty("--statusbar-inset","24px");}
   };
