@@ -10,9 +10,9 @@ const config: CapacitorConfig = {
   },
   plugins: {
     StatusBar: {
-      // Keep the WebView below the status bar where Android allows it.
-      // On Android 15+ the fixed web guard paints an opaque strip behind system icons.
-      overlaysWebView: false,
+      // Use edge-to-edge consistently; the app applies a measured top inset
+      // and a fixed opaque guard so content never scrolls beneath system icons.
+      overlaysWebView: true,
       backgroundColor: "#090a0f",
       style: "DARK"
     }
