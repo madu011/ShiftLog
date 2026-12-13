@@ -12,8 +12,8 @@ def main() -> None:
     version_name = os.environ.get("VITE_APP_VERSION", "").strip()
     version_code = os.environ.get("ANDROID_VERSION_CODE", "").strip()
 
-    if not re.fullmatch(r"0\.1\.0-beta\.\d+", version_name):
-        raise SystemExit("VITE_APP_VERSION must be a generated ShiftLog beta version.")
+    if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", version_name):
+        raise SystemExit("VITE_APP_VERSION must be a valid semantic version.")
     if not version_code.isdigit() or int(version_code) < 1:
         raise SystemExit("ANDROID_VERSION_CODE must be a positive integer.")
 
