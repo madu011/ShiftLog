@@ -79,6 +79,26 @@ export default function App(){
  const [updateProgress,setUpdateProgress]=useState(0);
  const [downloadedUpdateUri,setDownloadedUpdateUri]=useState<string|null>(null);
  const [updateError,setUpdateError]=useState("");
+ const modalIsOpen=editing||branchDraft!==null||exportOpen||pendingImport!==null;
+ useEffect(()=>{
+  if(!modalIsOpen)return;
+  const root=document.documentElement;
+  const body=document.body;
+  const previousRootOverflow=root.style.overflow;
+  const previousBodyOverflow=body.style.overflow;
+  const previousRootOverscroll=root.style.overscrollBehavior;
+  const previousBodyOverscroll=body.style.overscrollBehavior;
+  root.style.overflow="hidden";
+  body.style.overflow="hidden";
+  root.style.overscrollBehavior="none";
+  body.style.overscrollBehavior="none";
+  return()=>{
+   root.style.overflow=previousRootOverflow;
+   body.style.overflow=previousBodyOverflow;
+   root.style.overscrollBehavior=previousRootOverscroll;
+   body.style.overscrollBehavior=previousBodyOverscroll;
+  };
+ },[modalIsOpen]);
  const checkForUpdates=async()=>{
   setUpdateStatus("checking");setUpdateError("");setDownloadedUpdateUri(null);setAvailableUpdate(null);
   try{
