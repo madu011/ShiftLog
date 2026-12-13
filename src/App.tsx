@@ -16,8 +16,34 @@ const newId=()=>crypto.randomUUID();
 const monthFirst=(d:Date)=>new Date(d.getFullYear(),d.getMonth(),1);
 const monthString=(d:Date)=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");
 const shiftEntries=(r:DayRecord):WorkShiftEntry[]=>r.type==="work"?[{branchId:r.branchId||"",shiftId:r.shiftId||"",startTime:r.startTime||"",endTime:r.endTime||"",standardHours:r.standardHours},...(r.additionalShifts||[])]:[];
-const minutes=(r:DayRecord)=>r.type==="work"?shiftEntries(r).reduce((total,s)=>total+durationMinutes(s.startTime,s.endTime),0)+r.extraMinutes:0;
-const standardMinutes=(r:DayRecord)=>r.type==="work"?shiftEntries(r).reduce((total,s)=>total+s.standardHours*60,0):0;
+// Deduct overlapping time only when shifts belong to the same branch.
+// This counts the branch's covered time once (e.g. 09:00–16:00 + 15:00–22:00 = 13h).
+const overlappingShiftMinutes=(entries:WorkShiftEntry[])=>{
+ const groups=new Map<string,{start:number;end:number}[]>();
+ for(const entry of entries){
+  const duration=durationMinutes(entry.startTime,entry.endTime);
+  if(duration<=0)continue;
+  const [hour,minute]=entry.startTime.split(":").map(Number);
+  if(!Number.isFinite(hour)||!Number.isFinite(minute))continue;
+  const start=hour*60+minute;
+  const group=groups.get(entry.branchId)||[];
+  group.push({start,end:start+duration});
+  groups.set(entry.branchId,group);
+ }
+ let overlap=0;
+ for(const intervals of groups.values()){
+  intervals.sort((a,b)=>a.start-b.start||a.end-b.end);
+  let currentEnd=-1;
+  for(const interval of intervals){
+   if(interval.start<currentEnd)overlap+=Math.max(0,Math.min(currentEnd,interval.end)-interval.start);
+   currentEnd=Math.max(currentEnd,interval.end);
+  }
+ }
+ return overlap;
+};
+const coveredShiftMinutes=(entries:WorkShiftEntry[])=>Math.max(0,entries.reduce((total,s)=>total+durationMinutes(s.startTime,s.endTime),0)-overlappingShiftMinutes(entries));
+const minutes=(r:DayRecord)=>r.type==="work"?coveredShiftMinutes(shiftEntries(r))+r.extraMinutes:0;
+const standardMinutes=(r:DayRecord)=>r.type==="work"?Math.max(0,shiftEntries(r).reduce((total,s)=>total+s.standardHours*60,0)-overlappingShiftMinutes(shiftEntries(r))):0;
 const overtime=(r:DayRecord)=>Math.max(0,minutes(r)-standardMinutes(r));
 const extraChoices=Array.from({length:49},(_,i)=>i*15);
 const weekdayNamesMonday=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
@@ -206,7 +232,7 @@ export default function App(){
  },[data.records,data.settings.offWeekdays,data.settings.weekStartsOn,period,reportDate]);
  type ExportRow = {
   Date:string; Day:string; "User Name":string; Status:string; Branch:string; Shift:string;
-  Start:string; End:string; "Shift Hours":number|string; "Extra Hours":number|string;
+  Start:string; End:string; "Shift Hours":number|string; "Overlap Deducted":number|string; "Extra Hours":number|string;
   "Daily Total Hours":number|string; "Daily Overtime":number|string; Notes:string;
  };
  const buildExportData=(format:"12"|"24")=>{
@@ -255,8 +281,9 @@ export default function App(){
    }
    workDayCount++;
    const entries=shiftEntries(record);
-   const dayShiftMinutes=entries.reduce((sum,s)=>sum+durationMinutes(s.startTime,s.endTime),0);
-   const dayStandardMinutes=entries.reduce((sum,s)=>sum+s.standardHours*60,0);
+   const dayOverlapMinutes=overlappingShiftMinutes(entries);
+   const dayShiftMinutes=coveredShiftMinutes(entries);
+   const dayStandardMinutes=Math.max(0,entries.reduce((sum,s)=>sum+s.standardHours*60,0)-dayOverlapMinutes);
    const dayExtraMinutes=record.extraMinutes;
    const dayTotalMinutes=dayShiftMinutes+dayExtraMinutes;
    const dayOvertimeMinutes=Math.max(0,dayTotalMinutes-dayStandardMinutes);
@@ -266,28 +293,40 @@ export default function App(){
    standardMinutesTotal+=dayStandardMinutes;
    overtimeMinutesTotal+=dayOvertimeMinutes;
    if(entries.length===0){
-    rows.push({Date:displayDate,Day:weekday,"User Name":data.settings.userName,Status:"Work",Branch:"",Shift:"",Start:"",End:"","Shift Hours":0,"Extra Hours":dayExtraMinutes/60,"Daily Total Hours":dayTotalMinutes/60,"Daily Overtime":dayOvertimeMinutes/60,Notes:record.note});
+    rows.push({Date:displayDate,Day:weekday,"User Name":data.settings.userName,Status:"Work",Branch:"",Shift:"",Start:"",End:"","Shift Hours":0,"Overlap Deducted":0,"Extra Hours":dayExtraMinutes/60,"Daily Total Hours":dayTotalMinutes/60,"Daily Overtime":dayOvertimeMinutes/60,Notes:record.note});
+   }
+   // Calculate branch totals independently so overlap is never deducted across branches.
+   const entriesByBranch=new Map<string,WorkShiftEntry[]>();
+   for(const entry of entries){
+    const group=entriesByBranch.get(entry.branchId)||[];
+    group.push(entry);entriesByBranch.set(entry.branchId,group);
+   }
+   shiftCount+=entries.length;
+   for(const [branchId,branchEntries] of entriesByBranch){
+    const branch=branchOf(branchId);
+    const branchOverlap=overlappingShiftMinutes(branchEntries);
+    const branchRaw=branchEntries.reduce((sum,entry)=>sum+durationMinutes(entry.startTime,entry.endTime),0);
+    const branchShift=branchRaw-branchOverlap;
+    const branchStandard=Math.max(0,branchEntries.reduce((sum,entry)=>sum+entry.standardHours*60,0)-branchOverlap);
+    const branchExtra=branchId===record.branchId?dayExtraMinutes:0;
+    const current=branchTotals.get(branchId)||{branch:branch?.name||"Unknown branch",shifts:0,standard:0,shiftMinutes:0,extraMinutes:0,totalMinutes:0};
+    current.shifts+=branchEntries.length;
+    current.standard+=branchStandard/60;
+    current.shiftMinutes+=branchShift;
+    current.extraMinutes+=branchExtra;
+    current.totalMinutes+=branchShift+branchExtra;
+    branchTotals.set(branchId,current);
    }
    entries.forEach((entry,index)=>{
     const branch=branchOf(entry.branchId);
     const shift=branch?.shifts.find(s=>s.id===entry.shiftId);
     const mins=durationMinutes(entry.startTime,entry.endTime);
-    shiftCount++;
-    const current=branchTotals.get(entry.branchId)||{branch:branch?.name||"Unknown branch",shifts:0,standard:0,shiftMinutes:0,extraMinutes:0,totalMinutes:0};
-    current.shifts++;
-    current.standard+=entry.standardHours;
-    current.shiftMinutes+=mins;
-    current.totalMinutes+=mins;
-    if(index===0&&record.branchId===entry.branchId){
-     current.extraMinutes+=dayExtraMinutes;
-     current.totalMinutes+=dayExtraMinutes;
-    }
-    branchTotals.set(entry.branchId,current);
     rows.push({
      Date:displayDate,Day:weekday,"User Name":data.settings.userName,Status:"Work",
      Branch:branch?.name||"Unknown branch",Shift:shift?.name||"Shift",
      Start:formatTime(entry.startTime,format),End:formatTime(entry.endTime,format),
-     "Shift Hours":mins/60,"Extra Hours":index===0?dayExtraMinutes/60:"",
+     "Shift Hours":mins/60,"Overlap Deducted":index===0?dayOverlapMinutes/60:"",
+     "Extra Hours":index===0?dayExtraMinutes/60:"",
      "Daily Total Hours":index===0?dayTotalMinutes/60:"",
      "Daily Overtime":index===0?dayOvertimeMinutes/60:"",
      Notes:index===0?(record.note||""):""
@@ -336,16 +375,16 @@ export default function App(){
    [],
    ["ALL DATES IN SELECTED PERIOD"],
    [],
-   Object.keys(report.rows[0]||{Date:"",Day:"","User Name":"","Status":"","Branch":"","Shift":"","Start":"","End":"","Shift Hours":"","Extra Hours":"","Daily Total Hours":"","Daily Overtime":"",Notes:""})
+   Object.keys(report.rows[0]||{Date:"",Day:"","User Name":"","Status":"","Branch":"","Shift":"","Start":"","End":"","Shift Hours":"","Overlap Deducted":"","Extra Hours":"","Daily Total Hours":"","Daily Overtime":"",Notes:""})
   ]);
   if(report.rows.length)XLSX.utils.sheet_add_json(detailSheet,report.rows,{origin:"A9",skipHeader:true});
   const totalRowIndex=8+report.rows.length;
-  XLSX.utils.sheet_add_aoa(detailSheet,[["TOTAL PERIOD HOURS","","","","","","","","","","",Number(report.totalHours.toFixed(2)),""]],{origin:"A"+(9+report.rows.length)});
+  XLSX.utils.sheet_add_aoa(detailSheet,[["TOTAL PERIOD HOURS","","","","","","","","","","",Number(report.totalHours.toFixed(2)),"",""]],{origin:"A"+(9+report.rows.length)});
   detailSheet["!merges"]=[...(detailSheet["!merges"]||[]),
    {s:{r:totalRowIndex,c:0},e:{r:totalRowIndex,c:10}},
-   {s:{r:totalRowIndex,c:11},e:{r:totalRowIndex,c:12}}
+   {s:{r:totalRowIndex,c:11},e:{r:totalRowIndex,c:13}}
   ];
-  detailSheet["!cols"]=[{wch:14},{wch:13},{wch:23},{wch:13},{wch:20},{wch:15},{wch:14},{wch:14},{wch:14},{wch:14},{wch:18},{wch:17},{wch:32}];
+  detailSheet["!cols"]=[{wch:14},{wch:13},{wch:23},{wch:13},{wch:20},{wch:15},{wch:14},{wch:14},{wch:14},{wch:17},{wch:14},{wch:18},{wch:17},{wch:32}];
   XLSX.utils.book_append_sheet(wb,detailSheet,"Daily Time Log");
   XLSX.writeFile(wb,"ShiftLog-"+period+"-full-report.xlsx");
   setExportOpen(false);
@@ -397,10 +436,11 @@ export default function App(){
   }
   autoTable(doc,{
    startY:y+8,
-   head:[["Date","Day","User Name","Status","Branch","Shift","Start","End","Shift H","Extra H","Daily Total","Daily OT","Notes"]],
+   head:[["Date","Day","User Name","Status","Branch","Shift","Start","End","Shift H","Overlap","Extra H","Daily Total","Daily OT","Notes"]],
    body:report.rows.map(r=>[
     r.Date,r.Day,r["User Name"],r.Status,r.Branch,r.Shift,r.Start,r.End,
     r["Shift Hours"]===""?"":Number(r["Shift Hours"]).toFixed(2),
+    r["Overlap Deducted"]===""?"":Number(r["Overlap Deducted"]).toFixed(2),
     r["Extra Hours"]===""?"":Number(r["Extra Hours"]).toFixed(2),
     r["Daily Total Hours"]===""?"":Number(r["Daily Total Hours"]).toFixed(2),
     r["Daily Overtime"]===""?"":Number(r["Daily Overtime"]).toFixed(2),r.Notes
@@ -410,9 +450,9 @@ export default function App(){
    headStyles:{fillColor:[38,116,160],textColor:255,fontSize:6.4},
    alternateRowStyles:{fillColor:[240,245,249]},
    columnStyles:{
-    0:{cellWidth:17},1:{cellWidth:17},2:{cellWidth:27},3:{cellWidth:14},
-    4:{cellWidth:23},5:{cellWidth:17},6:{cellWidth:14},7:{cellWidth:14},
-    8:{cellWidth:13},9:{cellWidth:13},10:{cellWidth:17},11:{cellWidth:14},12:{cellWidth:"auto"}
+    0:{cellWidth:15},1:{cellWidth:14},2:{cellWidth:24},3:{cellWidth:12},
+    4:{cellWidth:20},5:{cellWidth:15},6:{cellWidth:13},7:{cellWidth:13},
+    8:{cellWidth:12},9:{cellWidth:12},10:{cellWidth:12},11:{cellWidth:16},12:{cellWidth:13},13:{cellWidth:"auto"}
    },
    margin:{left:8,right:8,top:10,bottom:12},
    didDrawPage:()=>{
@@ -451,7 +491,7 @@ export default function App(){
   return [...Array(offset).fill(null),...Array.from({length:count},(_,i)=>i+1)];
  },[month,data.settings.weekStartsOn]);
  const calendarWeekdays=data.settings.weekStartsOn==="sunday"?weekdayNamesSunday:weekdayNamesMonday;
- const branchHours=data.branches.map(b=>({name:b.name,hours:reportRecords.reduce((total,r)=>total+shiftEntries(r).filter(s=>s.branchId===b.id).reduce((sum,s)=>sum+durationMinutes(s.startTime,s.endTime),0)+(r.branchId===b.id?r.extraMinutes:0),0)/60}));
+ const branchHours=data.branches.map(b=>({name:b.name,hours:reportRecords.reduce((total,r)=>{const branchEntries=shiftEntries(r).filter(s=>s.branchId===b.id);return total+coveredShiftMinutes(branchEntries)+(r.branchId===b.id?r.extraMinutes:0);},0)/60}));
  const dailyChart=reportRecords.filter(r=>r.type==="work").slice(-14).map(r=>({day:new Date(r.date+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short"}),hours:Number((minutes(r)/60).toFixed(2))}));
  const reportTableRows:{record:DayRecord;shift:WorkShiftEntry|null;index:number}[]=[];
  for(const record of reportRecords){if(record.type==="work"){shiftEntries(record).forEach((shift,index)=>reportTableRows.push({record,shift,index}));}else{reportTableRows.push({record,shift:null,index:0});}}
@@ -468,7 +508,7 @@ export default function App(){
     <div className="legend"><span><i className="dot work-dot"/>Work</span><span><i className="dot off-dot"/>Off</span><span><i className="dot holiday-dot"/>Holiday</span><span><i className="dot empty-dot"/>No entry</span></div>
    </div>
    <div className="detail-card"><div className="detail-title"><div><span className="eyebrow">SELECTED DAY</span><h2>{dateLabel(selectedDate,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</h2></div><button className="btn btn-secondary" onClick={()=>openDay(selectedDate)}><Pencil size={15}/>{selectedRecord?"Edit":"Add record"}</button></div>
-    {selectedRecord?<div className="record-summary"><span className={"status-pill "+selectedRecord.type}>{selectedRecord.type==="work"?"Work day":selectedRecord.type==="off"?"Off day":"Holiday"}</span>{selectedRecord.type==="work"&&<><div className="record-grid">{shiftEntries(selectedRecord).map((s,index)=>{const b=branchOf(s.branchId);const template=b?.shifts.find(x=>x.id===s.shiftId);return <div key={index}><span>Shift {index+1}</span><b>{b?.name||"—"} · {template?.name||"—"}</b><small>{formatTime(s.startTime,data.settings.timeFormat)} – {formatTime(s.endTime,data.settings.timeFormat)} · {hoursLabel(durationMinutes(s.startTime,s.endTime))}</small></div>;})}<div><span>Total hours</span><b className="green">{hoursLabel(minutes(selectedRecord))}</b></div><div><span>Extra hours</span><b>{hoursLabel(selectedRecord.extraMinutes)}</b></div><div><span>Overtime</span><b>{hoursLabel(overtime(selectedRecord))}</b></div></div></>}{selectedRecord.note&&<p className="note-text">{selectedRecord.note}</p>}</div>:<div className="empty-state"><CalendarDays size={28}/><p>No record for this date yet.</p><button className="text-button" onClick={()=>openDay(selectedDate)}>Add details</button></div>}
+    {selectedRecord?<div className="record-summary"><span className={"status-pill "+selectedRecord.type}>{selectedRecord.type==="work"?"Work day":selectedRecord.type==="off"?"Off day":"Holiday"}</span>{selectedRecord.type==="work"&&<><div className="record-grid">{shiftEntries(selectedRecord).map((s,index)=>{const b=branchOf(s.branchId);const template=b?.shifts.find(x=>x.id===s.shiftId);return <div key={index}><span>Shift {index+1}</span><b>{b?.name||"—"} · {template?.name||"—"}</b><small>{formatTime(s.startTime,data.settings.timeFormat)} – {formatTime(s.endTime,data.settings.timeFormat)} · {hoursLabel(durationMinutes(s.startTime,s.endTime))}</small></div>;})}<div><span>Total hours</span><b className="green">{hoursLabel(minutes(selectedRecord))}</b></div>{overlappingShiftMinutes(shiftEntries(selectedRecord))>0&&<div><span>Overlap deducted</span><b className="green">−{hoursLabel(overlappingShiftMinutes(shiftEntries(selectedRecord)))}</b></div>}<div><span>Extra hours</span><b>{hoursLabel(selectedRecord.extraMinutes)}</b></div><div><span>Overtime</span><b>{hoursLabel(overtime(selectedRecord))}</b></div></div></>}{selectedRecord.note&&<p className="note-text">{selectedRecord.note}</p>}</div>:<div className="empty-state"><CalendarDays size={28}/><p>No record for this date yet.</p><button className="text-button" onClick={()=>openDay(selectedDate)}>Add details</button></div>}
    </div>
   </section>}
 
@@ -478,7 +518,7 @@ export default function App(){
    <div className="stats-grid"><Stat icon={<CalendarDays/>} label="Work days" value={String(workDays(reportRecords))} accent="green"/><Stat icon={<CalendarDays/>} label="Off days" value={String(offDays(reportRecords))} accent="pink"/><Stat icon={<Clock3/>} label="Total hours" value={hoursLabel(sumMinutes(reportRecords))} accent="purple"/><Stat icon={<Activity/>} label="Overtime" value={hoursLabel(sumOvertime(reportRecords))} accent="blue"/></div>
    <div className="chart-card"><div className="card-heading"><div><h3>Working hours</h3><span className="muted">Recent recorded work days</span></div><Activity className="subtle-icon"/></div>{dailyChart.length?<div className="chart-wrap"><ResponsiveContainer width="100%" height={220}><BarChart data={dailyChart}><CartesianGrid strokeDasharray="3 3" stroke="#262a37"/><XAxis dataKey="day" stroke="#85899a" tick={{fontSize:11}}/><YAxis stroke="#85899a" tick={{fontSize:11}}/><Tooltip contentStyle={{background:"#171a25",border:"1px solid #34394b",borderRadius:12,color:"#fff"}}/><Bar dataKey="hours" name="Hours" fill="#8b5cf6" radius={[6,6,0,0]}/></BarChart></ResponsiveContainer></div>:<div className="empty-state compact">No working-hour data for this period.</div>}</div>
    <div className="chart-card"><div className="card-heading"><div><h3>Hours by branch</h3><span className="muted">Compare recorded branches</span></div><Store className="subtle-icon"/></div>{branchHours.some(b=>b.hours>0)?<div className="chart-wrap"><ResponsiveContainer width="100%" height={190}><PieChart><Pie data={branchHours.filter(b=>b.hours>0)} dataKey="hours" nameKey="name" cx="50%" cy="50%" innerRadius={52} outerRadius={78} paddingAngle={4}>{branchHours.filter(b=>b.hours>0).map((b,i)=><Cell key={b.name} fill={["#8b5cf6","#35c995","#e85b9f","#4b9de8"][i%4]}/>)}</Pie><Tooltip contentStyle={{background:"#171a25",border:"1px solid #34394b",borderRadius:12,color:"#fff"}}/></PieChart></ResponsiveContainer><div className="branch-legend">{branchHours.map((b,i)=><span key={b.name}><i style={{background:["#8b5cf6","#35c995","#e85b9f","#4b9de8"][i%4]}}/>{b.name}<b>{b.hours.toFixed(1)}h</b></span>)}</div></div>:<div className="empty-state compact">No branch hours in this period.</div>}</div>
-   <div className="chart-card"><div className="card-heading"><div><h3>Time report</h3><span className="muted">{reportRecords.length} saved entries</span></div><FileText className="subtle-icon"/></div>{reportRecords.length?<div className="table-wrap"><table><thead><tr><th>Date</th><th>Branch / Shift</th><th>Start</th><th>End</th><th>Hours</th><th>Extra</th></tr></thead><tbody>{reportTableRows.map(({record:r,shift:s,index})=><tr key={r.date+"-"+index}><td>{dateLabel(r.date,{day:"numeric",month:"short"})}{s&&shiftEntries(r).length>1&&<small>Shift {index+1}</small>}</td><td>{s?<><b>{branchOf(s.branchId)?.name||"—"}</b><small>{branchOf(s.branchId)?.shifts.find(x=>x.id===s.shiftId)?.name||"—"}</small></>:<span className="red">{r.type==="off"?"Off":"Holiday"}</span>}</td><td>{s?formatTime(s.startTime,data.settings.timeFormat):"—"}</td><td>{s?formatTime(s.endTime,data.settings.timeFormat):"—"}</td><td>{s?hoursLabel(durationMinutes(s.startTime,s.endTime)+(index===0?r.extraMinutes:0)):"—"}</td><td>{index===0?hoursLabel(r.extraMinutes):"—"}</td></tr>)}</tbody></table></div>:<div className="empty-state compact">Add calendar records to see your report.</div>}</div>
+   <div className="chart-card"><div className="card-heading"><div><h3>Time report</h3><span className="muted">{reportRecords.length} saved entries</span></div><FileText className="subtle-icon"/></div>{reportRecords.length?<div className="table-wrap"><table><thead><tr><th>Date</th><th>Branch / Shift</th><th>Start</th><th>End</th><th>Shift hours</th><th>Overlap</th><th>Extra</th></tr></thead><tbody>{reportTableRows.map(({record:r,shift:s,index})=><tr key={r.date+"-"+index}><td>{dateLabel(r.date,{day:"numeric",month:"short"})}{s&&shiftEntries(r).length>1&&<small>Shift {index+1}</small>}</td><td>{s?<><b>{branchOf(s.branchId)?.name||"—"}</b><small>{branchOf(s.branchId)?.shifts.find(x=>x.id===s.shiftId)?.name||"—"}</small></>:<span className="red">{r.type==="off"?"Off":"Holiday"}</span>}</td><td>{s?formatTime(s.startTime,data.settings.timeFormat):"—"}</td><td>{s?formatTime(s.endTime,data.settings.timeFormat):"—"}</td><td>{s?hoursLabel(durationMinutes(s.startTime,s.endTime)):"—"}</td><td>{s&&index===0&&overlappingShiftMinutes(shiftEntries(r))>0?{hoursLabel(overlappingShiftMinutes(shiftEntries(r)))}:"—"}</td><td>{index===0?hoursLabel(r.extraMinutes):"—"}</td></tr>)}</tbody></table></div>:<div className="empty-state compact">Add calendar records to see your report.</div>}</div>
    <div className="export-actions"><button className="btn btn-excel" onClick={()=>setExportOpen(true)}><FileSpreadsheet size={17}/>Export Excel</button><button className="btn btn-pdf" onClick={()=>setExportOpen(true)}><FileText size={17}/>Export PDF</button></div>
   </section>}
 
