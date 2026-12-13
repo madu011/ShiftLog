@@ -36,7 +36,7 @@ jobs:
       - name: Build web assets for Android
         run: npm run build
         env:
-          VITE_APP_VERSION: "0.1.0-beta.${{ github.run_number }}"
+          VITE_APP_VERSION: ${{ startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.0') && '1.0.0' || format('0.1.0-beta.{0}', github.run_number) }}
 
       - name: Generate Android project
         run: npx cap add android
@@ -65,7 +65,7 @@ jobs:
       - name: Configure in-app updater, version and stable signing
         run: python3 tools/configure_android_update.py
         env:
-          VITE_APP_VERSION: "0.1.0-beta.${{ github.run_number }}"
+          VITE_APP_VERSION: ${{ startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.0') && '1.0.0' || format('0.1.0-beta.{0}', github.run_number) }}
           ANDROID_VERSION_CODE: ${{ github.run_number }}
           ANDROID_KEYSTORE_PATH: ../shiftlog-upload-key.jks
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -100,8 +100,8 @@ jobs:
       - name: Publish GitHub beta pre-release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.0-beta.${{ github.run_number }}
-          name: ShiftLog v0.1.0 Beta ${{ github.run_number }}
+          tag_name: ${{ startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.0') && 'v1.0.0' || format('v0.1.0-beta.{0}', github.run_number) }}
+          name: ${{ startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.0') && 'ShiftLog v1.0.0' || format('ShiftLog v0.1.0 Beta {0}', github.run_number) }}
           target_commitish: ${{ github.sha }}
           body: |
             ShiftLog Android beta build.
@@ -114,8 +114,8 @@ jobs:
           files: |
             ShiftLog.apk
             ShiftLog-debug.apk
-          prerelease: true
+          prerelease: ${{ !startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.0') }}
           draft: false
-          make_latest: false
+          make_latest: ${{ startsWith(github.event.head_commit.message, 'Release ShiftLog v1.0.0') }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
