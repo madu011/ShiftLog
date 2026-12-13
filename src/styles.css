@@ -128,3 +128,149 @@ button:disabled{opacity:.45;cursor:not-allowed;filter:saturate(.5)}
 .update-version-grid strong{font-size:12px;color:#f2f4fc;overflow-wrap:anywhere}
 .update-storage-note{margin:12px 0 0!important;padding-top:10px;border-top:1px solid #303649;color:#99a3b8!important;font-size:10px!important;line-height:1.5}
 @media(max-width:360px){.update-version-grid{grid-template-columns:1fr}}
+
+
+/* Smooth, layered panel and card entrances */
+.page-enter>section>*{
+ opacity:0;
+ animation:sectionPanelIn .46s cubic-bezier(.2,.78,.22,1) both;
+}
+.page-enter>section>:nth-child(1){animation-delay:.025s}
+.page-enter>section>:nth-child(2){animation-delay:.075s}
+.page-enter>section>:nth-child(3){animation-delay:.125s}
+.page-enter>section>:nth-child(4){animation-delay:.175s}
+.page-enter>section>:nth-child(5){animation-delay:.225s}
+.page-enter>section>:nth-child(6){animation-delay:.275s}
+.page-enter>section>:nth-child(7){animation-delay:.325s}
+.page-enter>section>:nth-child(8){animation-delay:.375s}
+@keyframes sectionPanelIn{
+ from{opacity:0;transform:translate3d(0,15px,0) scale(.992);filter:blur(3px)}
+ to{opacity:1;transform:translate3d(0,0,0) scale(1);filter:blur(0)}
+}
+
+/* Calendar day details re-enter softly as the selected date changes */
+.detail-card{
+ scroll-margin-top:calc(var(--statusbar-inset,24px) + 14px);
+ animation:detailPanelIn .48s cubic-bezier(.18,.82,.22,1) both;
+}
+@keyframes detailPanelIn{
+ 0%{opacity:0;transform:translate3d(0,18px,0) scale(.99);filter:blur(4px)}
+ 70%{opacity:1;filter:blur(.2px)}
+ 100%{opacity:1;transform:translate3d(0,0,0) scale(1);filter:blur(0)}
+}
+
+/* Date tiles arrive row-by-row rather than popping in together */
+.calendar-grid:not(.weekdays)>.day-cell{
+ opacity:0;
+ animation:calendarTileIn .32s cubic-bezier(.2,.78,.22,1) both;
+}
+.calendar-grid:not(.weekdays)>:nth-child(-n+7){animation-delay:.035s}
+.calendar-grid:not(.weekdays)>:nth-child(n+8):nth-child(-n+14){animation-delay:.085s}
+.calendar-grid:not(.weekdays)>:nth-child(n+15):nth-child(-n+21){animation-delay:.135s}
+.calendar-grid:not(.weekdays)>:nth-child(n+22):nth-child(-n+28){animation-delay:.185s}
+.calendar-grid:not(.weekdays)>:nth-child(n+29){animation-delay:.235s}
+@keyframes calendarTileIn{
+ from{opacity:0;transform:translate3d(0,7px,0) scale(.96)}
+ to{opacity:1;transform:translate3d(0,0,0) scale(1)}
+}
+
+/* Modal backdrop and panel use separate motion for a softer open */
+.modal-backdrop{
+ animation:modalBackdropIn .24s ease-out both;
+}
+.modal-panel{
+ transform-origin:bottom center;
+ animation:modalPanelIn .42s cubic-bezier(.16,.82,.22,1) both;
+ will-change:transform,opacity;
+}
+@keyframes modalBackdropIn{
+ from{opacity:0}
+ to{opacity:1}
+}
+@keyframes modalPanelIn{
+ from{opacity:0;transform:translate3d(0,30px,0) scale(.975);filter:blur(4px)}
+ to{opacity:1;transform:translate3d(0,0,0) scale(1);filter:blur(0)}
+}
+
+/* Modal contents appear in a short, readable sequence */
+.modal-panel>*{
+ opacity:0;
+ animation:modalContentIn .34s cubic-bezier(.2,.75,.25,1) both;
+}
+.modal-panel>:nth-child(1){animation-delay:.045s}
+.modal-panel>:nth-child(2){animation-delay:.085s}
+.modal-panel>:nth-child(3){animation-delay:.125s}
+.modal-panel>:nth-child(4){animation-delay:.165s}
+.modal-panel>:nth-child(5){animation-delay:.205s}
+.modal-panel>:nth-child(6){animation-delay:.245s}
+.modal-panel>:nth-child(7){animation-delay:.285s}
+.modal-panel>:nth-child(n+8){animation-delay:.325s}
+@keyframes modalContentIn{
+ from{opacity:0;transform:translate3d(0,9px,0)}
+ to{opacity:1;transform:translate3d(0,0,0)}
+}
+
+/* Custom dropdowns expand gently and their choices follow */
+.custom-select-options{
+ transform-origin:top center;
+ animation:selectMenuIn .22s cubic-bezier(.2,.8,.2,1) both;
+}
+@keyframes selectMenuIn{
+ from{opacity:0;transform:translate3d(0,-5px,0) scaleY(.96)}
+ to{opacity:1;transform:translate3d(0,0,0) scaleY(1)}
+}
+.custom-select-option{
+ animation:selectOptionIn .2s ease-out both;
+}
+.custom-select-option:nth-child(1){animation-delay:.02s}
+.custom-select-option:nth-child(2){animation-delay:.045s}
+.custom-select-option:nth-child(3){animation-delay:.07s}
+.custom-select-option:nth-child(4){animation-delay:.095s}
+.custom-select-option:nth-child(5){animation-delay:.12s}
+@keyframes selectOptionIn{
+ from{opacity:0;transform:translate3d(0,4px,0)}
+ to{opacity:1;transform:translate3d(0,0,0)}
+}
+
+/* Small lists and report cards get a restrained cascade */
+.stats-grid>.stat-card,.record-grid>div,.branch-card,.data-summary,.notice,.update-banner{
+ animation:smallSurfaceIn .36s cubic-bezier(.2,.75,.25,1) both;
+}
+.stats-grid>.stat-card:nth-child(2){animation-delay:.035s}
+.stats-grid>.stat-card:nth-child(3){animation-delay:.07s}
+.stats-grid>.stat-card:nth-child(4){animation-delay:.105s}
+.stats-grid>.stat-card:nth-child(5){animation-delay:.14s}
+.stats-grid>.stat-card:nth-child(6){animation-delay:.175s}
+@keyframes smallSurfaceIn{
+ from{opacity:0;transform:translate3d(0,8px,0)}
+ to{opacity:1;transform:translate3d(0,0,0)}
+}
+
+/* Table rows reveal progressively without delaying the whole report */
+.table-wrap tbody tr{
+ animation:tableRowIn .24s ease-out both;
+}
+.table-wrap tbody tr:nth-child(1){animation-delay:.02s}
+.table-wrap tbody tr:nth-child(2){animation-delay:.035s}
+.table-wrap tbody tr:nth-child(3){animation-delay:.05s}
+.table-wrap tbody tr:nth-child(4){animation-delay:.065s}
+.table-wrap tbody tr:nth-child(5){animation-delay:.08s}
+.table-wrap tbody tr:nth-child(6){animation-delay:.095s}
+.table-wrap tbody tr:nth-child(7){animation-delay:.11s}
+.table-wrap tbody tr:nth-child(8){animation-delay:.125s}
+.table-wrap tbody tr:nth-child(9){animation-delay:.14s}
+.table-wrap tbody tr:nth-child(10){animation-delay:.155s}
+@keyframes tableRowIn{
+ from{opacity:0;transform:translate3d(0,5px,0)}
+ to{opacity:1;transform:translate3d(0,0,0)}
+}
+
+/* Keep interaction animations smooth and avoid flashing on low-motion devices */
+@media(prefers-reduced-motion:reduce){
+ .page-enter>section>*,.detail-card,.calendar-grid:not(.weekdays)>.day-cell,
+ .modal-backdrop,.modal-panel,.modal-panel>*,.custom-select-options,
+ .custom-select-option,.stats-grid>.stat-card,.record-grid>div,.branch-card,
+ .data-summary,.notice,.update-banner,.table-wrap tbody tr{
+  animation:none!important;opacity:1!important;transform:none!important;filter:none!important;
+ }
+}
