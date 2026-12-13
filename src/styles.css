@@ -27,6 +27,9 @@
 .brand-copy{min-width:0;max-width:min(49vw,280px)}
 .brand-subtitle{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
+/* Calendar selected-day panel scroll target */
+.detail-card{scroll-margin-top:calc(var(--statusbar-inset,24px) + 14px)}
+
 /* Saved profile identity */
 .profile-save{width:100%;min-height:46px;margin-top:3px}
 .profile-saved{display:flex;align-items:center;gap:11px;border:1px solid #23664f;background:linear-gradient(120deg,#14372d,#172b2b);border-radius:13px;padding:11px 13px;margin-top:14px}
