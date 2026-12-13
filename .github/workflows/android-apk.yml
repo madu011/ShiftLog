@@ -84,7 +84,10 @@ jobs:
           ./gradlew assembleDebug
 
       - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk ShiftLog.apk
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk ShiftLog.apk
+          # Legacy alias lets older installed updaters find the new signed APK.
+          cp ShiftLog.apk ShiftLog-debug.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -108,7 +111,9 @@ jobs:
             Included: calendar work records, multiple shifts per day, branch and shift configuration, overtime/extra hours, reports, PDF/Excel export, and JSON backup/restore.
 
             To install, download ShiftLog.apk and approve the Android package installer.
-          files: ShiftLog.apk
+          files: |
+            ShiftLog.apk
+            ShiftLog-debug.apk
           prerelease: true
           draft: false
           make_latest: false
