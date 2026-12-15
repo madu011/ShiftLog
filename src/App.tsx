@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from "react";
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 import { StatusBar, Style as StatusBarStyle } from "@capacitor/status-bar";
@@ -13,6 +13,11 @@ import {createStarterData,dateLabel,downloadText,durationMinutes,formatTime,hour
 import {APP_VERSION,checkLatestAppUpdate,downloadAppUpdate,installDownloadedUpdate,isNewerAppVersion,type AppUpdate} from "./update";
 
 type Page="calendar"|"reports"|"profile"|"configure"|"backup";
+type DownloadsPlugin = {
+ saveFile(options:{fileName:string;mimeType:string;base64Data:string}):Promise<{uri:string;fileName:string;relativePath:string}>;
+};
+const Downloads=registerPlugin<DownloadsPlugin>("Downloads");
+
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
 const newId=()=>crypto.randomUUID();
 const monthFirst=(d:Date)=>new Date(d.getFullYear(),d.getMonth(),1);
@@ -56,12 +61,10 @@ const branchHue=(value:string)=>{
  return "hsl("+hash%360+" 74% 62%)";
 };
 
-// Android WebViews do not reliably support browser download links. Write
-// generated reports to the app cache, then pass the file URI to Android's
-// native share sheet so users can save it to Downloads, Drive, or Files.
-const shareGeneratedFile=async(filename:string,base64Data:string,title:string)=>{
- const saved=await Filesystem.writeFile({path:filename,directory:Directory.Cache,data:base64Data});
- await Share.share({title,text:"Choose Files, Google Drive or another destination to save this report.",files:[saved.uri],dialogTitle:"Save ShiftLog report"});
+// Save reports directly into the public Downloads/ShiftLog folder on Android.
+// Android's MediaStore Downloads API handles scoped storage without a folder picker.
+const saveGeneratedFile=async(fileName:string,mimeType:string,base64Data:string)=>{
+ return await Downloads.saveFile({fileName,mimeType,base64Data});
 };
 
 export default function App(){
@@ -452,8 +455,8 @@ export default function App(){
   const filename="ShiftLog-"+report.from+"-to-"+report.to+"-full-report.xlsx";
   if(Capacitor.isNativePlatform()){
    const base64=XLSX.write(wb,{bookType:"xlsx",type:"base64"});
-   await shareGeneratedFile(filename,base64,"ShiftLog Excel report");
-   setNotice("Excel report is ready. Choose Files, Google Drive or another destination in the Android sharing panel.");
+   const saved=await saveGeneratedFile(filename,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",base64);
+   setNotice("Excel report saved to "+saved.relativePath+"/"+saved.fileName);
   }else{
    XLSX.writeFile(wb,filename);
    setNotice("Excel report downloaded.");
@@ -563,8 +566,8 @@ export default function App(){
    const dataUri=doc.output("datauristring");
    const base64=dataUri.slice(dataUri.indexOf(",")+1);
    if(!base64)throw new Error("The PDF could not be encoded for Android sharing.");
-   await shareGeneratedFile(filename,base64,"ShiftLog PDF report");
-   setNotice("PDF report is ready. Choose Files, Google Drive or another destination in the Android sharing panel.");
+   const saved=await saveGeneratedFile(filename,"application/pdf",base64);
+   setNotice("PDF report saved to "+saved.relativePath+"/"+saved.fileName);
   }else{
    doc.save(filename);
    setNotice("PDF report downloaded.");
