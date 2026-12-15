@@ -1,7 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from "react";
 import { Capacitor, registerPlugin } from "@capacitor/core";
-import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
-import { Share } from "@capacitor/share";
 import { StatusBar, Style as StatusBarStyle } from "@capacitor/status-bar";
 import {Activity,AlarmClock,CalendarDays,Check,ChevronDown,ChevronLeft,ChevronRight,Clock3,CloudUpload,Download,FileJson,FileSpreadsheet,FileText,Pencil,Plus,Settings2,ShieldCheck,Store,Trash2,Upload,UserRound,X} from "lucide-react";
 import {Bar,BarChart,CartesianGrid,Cell,Pie,PieChart,ResponsiveContainer,Tooltip,XAxis,YAxis} from "recharts";
@@ -13,6 +11,7 @@ import {createStarterData,dateLabel,downloadText,durationMinutes,formatTime,hour
 import {APP_VERSION,checkLatestAppUpdate,downloadAppUpdate,installDownloadedUpdate,isNewerAppVersion,type AppUpdate} from "./update";
 
 type Page="calendar"|"reports"|"profile"|"configure"|"backup";
+type ExportFeedback={status:"loading"|"success"|"error";title:string;message:string;fileName?:string};
 type DownloadsPlugin = {
  saveFile(options:{fileName:string;mimeType:string;base64Data:string}):Promise<{uri:string;fileName:string;relativePath:string}>;
 };
@@ -60,6 +59,12 @@ const branchHue=(value:string)=>{
  let hash=0;for(let i=0;i<value.length;i++)hash=(hash*31+value.charCodeAt(i))>>>0;
  return "hsl("+hash%360+" 74% 62%)";
 };
+const encodeBase64Utf8=(value:string)=>{
+ const bytes=new TextEncoder().encode(value);
+ let binary="";
+ for(let offset=0;offset<bytes.length;offset+=0x8000)binary+=String.fromCharCode(...bytes.subarray(offset,offset+0x8000));
+ return btoa(binary);
+};
 
 // Save reports directly into the public Downloads/ShiftLog folder on Android.
 // Android's MediaStore Downloads API handles scoped storage without a folder picker.
@@ -81,6 +86,7 @@ export default function App(){
  const [exportFormat,setExportFormat]=useState<"12"|"24">("24");
  const [exportOpen,setExportOpen]=useState(false);
  const [notice,setNotice]=useState("");
+ const [exportFeedback,setExportFeedback]=useState<ExportFeedback|null>(null);
  const [pendingImport,setPendingImport]=useState<AppData|null>(null);
  const fileRef=useRef<HTMLInputElement>(null);
  const detailCardRef=useRef<HTMLDivElement>(null);
@@ -91,6 +97,12 @@ export default function App(){
  const [downloadedUpdateUri,setDownloadedUpdateUri]=useState<string|null>(null);
  const [updateError,setUpdateError]=useState("");
  const modalIsOpen=editing||branchDraft!==null||exportOpen||pendingImport!==null;
+ const showExportLoading=async(title:string)=>{
+  setExportFeedback({status:"loading",title,message:"Preparing your file…"});
+  await new Promise<void>(resolve=>window.requestAnimationFrame(()=>resolve()));
+ };
+ const showExportSuccess=(title:string,fileName:string,message:string)=>setExportFeedback({status:"success",title,message,fileName});
+ const showExportError=(title:string,message:string)=>setExportFeedback({status:"error",title,message});
  useEffect(()=>{
   if(!modalIsOpen)return;
   const root=document.documentElement;
@@ -247,27 +259,21 @@ export default function App(){
  };
 
  const makeBackup=async()=>{
+  await showExportLoading("Preparing JSON backup");
   const output={...data,app:"ShiftLog",exportedAt:new Date().toISOString()};
   const name="shiftlog-backup-"+today()+".json";
   const serialized=JSON.stringify(output,null,2);
   try{
    if(Capacitor.isNativePlatform()){
-    const saved=await Filesystem.writeFile({path:name,directory:Directory.Cache,data:serialized,encoding:Encoding.UTF8});
-    await Share.share({title:"ShiftLog JSON backup",text:"Choose Files, Google Drive or another destination to save this backup.",files:[saved.uri],dialogTitle:"Save ShiftLog backup"});
-    setNotice("Backup ready. Choose Files, Drive or another storage location in the Android sharing panel.");
-    return;
-   }
-   const file=new File([serialized],name,{type:"application/json"});
-   if(navigator.share&&navigator.canShare?.({files:[file]})){
-    await navigator.share({title:"ShiftLog JSON backup",text:"Choose where to save your ShiftLog backup.",files:[file]});
-    setNotice("Choose a destination in the sharing panel to save your backup.");
+    const saved=await saveGeneratedFile(name,"application/json",encodeBase64Utf8(serialized));
+    showExportSuccess("Backup saved successfully",saved.fileName,"Saved in Downloads / ShiftLog.");
    }else{
     downloadText(name,serialized,"application/json");
-    setNotice("Backup downloaded. Choose a folder in your browser download options.");
+    showExportSuccess("Backup download started",name,"Your browser has started the download.");
    }
   }catch(error){
-   const message=error instanceof Error?error.message:"Could not open the storage chooser.";
-   setNotice(message.toLowerCase().includes("cancel")?"Backup sharing cancelled. Your saved ShiftLog data has not changed.":"Backup could not be shared: "+message);
+   const message=error instanceof Error?error.message:"Could not save the JSON backup.";
+   showExportError("Backup export failed",message);
   }
  };
  const readBackup=async(file?:File)=>{
@@ -410,6 +416,7 @@ export default function App(){
   };
  };
  const exportExcel=async()=>{
+  await showExportLoading("Preparing Excel report");
   try{
    const report=buildExportData(exportFormat);
   const wb=XLSX.utils.book_new();
@@ -456,18 +463,19 @@ export default function App(){
   if(Capacitor.isNativePlatform()){
    const base64=XLSX.write(wb,{bookType:"xlsx",type:"base64"});
    const saved=await saveGeneratedFile(filename,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",base64);
-   setNotice("Excel report saved to "+saved.relativePath+"/"+saved.fileName);
+   showExportSuccess("Excel saved successfully",saved.fileName,"Saved in Downloads / ShiftLog.");
   }else{
    XLSX.writeFile(wb,filename);
-   setNotice("Excel report downloaded.");
+   showExportSuccess("Excel download started",filename,"Your browser has started the download.");
   }
   setExportOpen(false);
   }catch(error){
    const message=error instanceof Error?error.message:"Unknown error";
-   setNotice(message.toLowerCase().includes("cancel")?"Excel export cancelled. Your saved work records have not changed.":"Excel export failed: "+message);
+   showExportError(message.toLowerCase().includes("cancel")?"Excel export cancelled":"Excel export failed",message||"Your saved work records have not changed.");
   }
  };
  const exportPdf=async()=>{
+  await showExportLoading("Preparing PDF report");
   try{
    const report=buildExportData(exportFormat);
   const doc=new jsPDF({orientation:"landscape",format:"a4"});
@@ -567,15 +575,15 @@ export default function App(){
    const base64=dataUri.slice(dataUri.indexOf(",")+1);
    if(!base64)throw new Error("The PDF could not be encoded for Android sharing.");
    const saved=await saveGeneratedFile(filename,"application/pdf",base64);
-   setNotice("PDF report saved to "+saved.relativePath+"/"+saved.fileName);
+   showExportSuccess("PDF saved successfully",saved.fileName,"Saved in Downloads / ShiftLog.");
   }else{
    doc.save(filename);
-   setNotice("PDF report downloaded.");
+   showExportSuccess("PDF download started",filename,"Your browser has started the download.");
   }
   setExportOpen(false);
   }catch(error){
    const message=error instanceof Error?error.message:"Unknown error";
-   setNotice(message.toLowerCase().includes("cancel")?"PDF export cancelled. Your saved work records have not changed.":"PDF export failed: "+message);
+   showExportError(message.toLowerCase().includes("cancel")?"PDF export cancelled":"PDF export failed",message||"Your saved work records have not changed.");
   }
  };
  
@@ -600,6 +608,22 @@ export default function App(){
   <div className="statusbar-guard" aria-hidden="true"/>
   <header className="topbar"><div className="brand"><div className="brand-icon"><img src="./icon.svg" alt="" /></div><div className="brand-copy"><strong>ShiftLog</strong><span className="brand-subtitle">WORK TIME TRACKER{data.settings.userName.trim()?` · ${data.settings.userName}`:""}</span></div></div><div className="top-date"><b>{now.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:data.settings.timeFormat==="12"})}</b><span>{now.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</span></div></header>
   {notice&&<div className="notice" role="status"><span>{notice}</span><button onClick={()=>setNotice("")} aria-label="Dismiss"><X size={16}/></button></div>}
+  {exportFeedback&&<div className={`export-feedback ${exportFeedback.status}`} role="status" aria-live="polite">
+   <div className={`export-feedback-art ${exportFeedback.status}`} aria-hidden="true">
+    <div className="export-feedback-orbit"/>
+    <div className="export-feedback-document"><FileText size={25}/></div>
+    {exportFeedback.status==="loading"&&<span className="export-feedback-spinner"/>}
+    {exportFeedback.status==="success"&&<span className="export-feedback-check"><Check size={16}/></span>}
+    {exportFeedback.status==="error"&&<span className="export-feedback-error-mark">!</span>}
+   </div>
+   <div className="export-feedback-copy">
+    <strong>{exportFeedback.title}</strong>
+    <span>{exportFeedback.message}</span>
+    {exportFeedback.fileName&&<small>{exportFeedback.fileName}</small>}
+    {exportFeedback.status==="success"&&<small className="export-feedback-hint">Tap × to close this message.</small>}
+   </div>
+   {exportFeedback.status!=="loading"&&<button className="export-feedback-close" onClick={()=>setExportFeedback(null)} aria-label="Close export message"><X size={17}/></button>}
+  </div>}
   <section className="page-content page-enter" key={page}>
   {page==="calendar"&&<section>
    <div className="section-heading"><div><p className="eyebrow">YOUR SCHEDULE</p><h1>Calendar</h1><p className="muted">Select a date to add or edit a work record.</p></div><button className="icon-btn" onClick={()=>openDay(today())} aria-label="Add today's record"><Plus/></button></div>
