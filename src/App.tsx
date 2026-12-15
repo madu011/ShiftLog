@@ -56,6 +56,14 @@ const branchHue=(value:string)=>{
  return "hsl("+hash%360+" 74% 62%)";
 };
 
+// Android WebViews do not reliably support browser download links. Write
+// generated reports to the app cache, then pass the file URI to Android's
+// native share sheet so users can save it to Downloads, Drive, or Files.
+const shareGeneratedFile=async(filename:string,base64Data:string,title:string)=>{
+ const saved=await Filesystem.writeFile({path:filename,directory:Directory.Cache,data:base64Data});
+ await Share.share({title,text:"Choose Files, Google Drive or another destination to save this report.",files:[saved.uri],dialogTitle:"Save ShiftLog report"});
+};
+
 export default function App(){
  const [data,setData]=useState<AppData>(()=>loadData());
  const [profileNameDraft,setProfileNameDraft]=useState(()=>loadData().settings.userName);
@@ -398,8 +406,9 @@ export default function App(){
    averageHours:workDayCount?totalMinutesTotal/60/workDayCount:0
   };
  };
- const exportExcel=()=>{
-  const report=buildExportData(exportFormat);
+ const exportExcel=async()=>{
+  try{
+   const report=buildExportData(exportFormat);
   const wb=XLSX.utils.book_new();
   const summaryRows=[
    ["SHIFTLOG — FULL PERIOD TIME REPORT"],
@@ -440,11 +449,24 @@ export default function App(){
   ];
   detailSheet["!cols"]=[{wch:14},{wch:13},{wch:23},{wch:13},{wch:20},{wch:15},{wch:14},{wch:14},{wch:14},{wch:17},{wch:14},{wch:18},{wch:17},{wch:32}];
   XLSX.utils.book_append_sheet(wb,detailSheet,"Daily Time Log");
-  XLSX.writeFile(wb,"ShiftLog-"+report.from+"-to-"+report.to+"-full-report.xlsx");
+  const filename="ShiftLog-"+report.from+"-to-"+report.to+"-full-report.xlsx";
+  if(Capacitor.isNativePlatform()){
+   const base64=XLSX.write(wb,{bookType:"xlsx",type:"base64"});
+   await shareGeneratedFile(filename,base64,"ShiftLog Excel report");
+   setNotice("Excel report is ready. Choose Files, Google Drive or another destination in the Android sharing panel.");
+  }else{
+   XLSX.writeFile(wb,filename);
+   setNotice("Excel report downloaded.");
+  }
   setExportOpen(false);
+  }catch(error){
+   const message=error instanceof Error?error.message:"Unknown error";
+   setNotice(message.toLowerCase().includes("cancel")?"Excel export cancelled. Your saved work records have not changed.":"Excel export failed: "+message);
+  }
  };
- const exportPdf=()=>{
-  const report=buildExportData(exportFormat);
+ const exportPdf=async()=>{
+  try{
+   const report=buildExportData(exportFormat);
   const doc=new jsPDF({orientation:"landscape",format:"a4"});
   doc.setFont("helvetica","bold");
   doc.setFontSize(19);
@@ -536,8 +558,22 @@ export default function App(){
     doc.text("Page "+doc.getNumberOfPages(),doc.internal.pageSize.getWidth()-22,doc.internal.pageSize.getHeight()-5);
    }
   });
-  doc.save("ShiftLog-"+report.from+"-to-"+report.to+"-full-report.pdf");
+  const filename="ShiftLog-"+report.from+"-to-"+report.to+"-full-report.pdf";
+  if(Capacitor.isNativePlatform()){
+   const dataUri=doc.output("datauristring");
+   const base64=dataUri.slice(dataUri.indexOf(",")+1);
+   if(!base64)throw new Error("The PDF could not be encoded for Android sharing.");
+   await shareGeneratedFile(filename,base64,"ShiftLog PDF report");
+   setNotice("PDF report is ready. Choose Files, Google Drive or another destination in the Android sharing panel.");
+  }else{
+   doc.save(filename);
+   setNotice("PDF report downloaded.");
+  }
   setExportOpen(false);
+  }catch(error){
+   const message=error instanceof Error?error.message:"Unknown error";
+   setNotice(message.toLowerCase().includes("cancel")?"PDF export cancelled. Your saved work records have not changed.":"PDF export failed: "+message);
+  }
  };
  
  const cells=useMemo(()=>{
