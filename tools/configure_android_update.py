@@ -1,11 +1,141 @@
 #!/usr/bin/env python3
-"""Set the Android version and declare the user-approved APK install permission."""
+"""Set Android version/signing and install ShiftLog's direct Downloads bridge."""
 
 from __future__ import annotations
 
 import os
 import re
 from pathlib import Path
+
+
+DOWNLOADS_PLUGIN = r"""
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
+import java.io.OutputStream;
+import java.util.Base64;
+
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+@CapacitorPlugin(name = "Downloads")
+public class DownloadsPlugin extends Plugin {
+    @PluginMethod
+    public void saveFile(PluginCall call) {
+        String fileName = call.getString("fileName");
+        String mimeType = call.getString("mimeType");
+        String base64Data = call.getString("base64Data");
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            call.reject("Direct Downloads saving requires Android 10 or newer.");
+            return;
+        }
+        if (fileName == null || fileName.trim().isEmpty()
+                || mimeType == null || mimeType.trim().isEmpty()
+                || base64Data == null || base64Data.isEmpty()) {
+            call.reject("A file name, MIME type and file data are required.");
+            return;
+        }
+
+        Uri fileUri = null;
+        try {
+            byte[] bytes = Base64.getDecoder().decode(base64Data);
+            ContentResolver resolver = getContext().getContentResolver();
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+            values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
+            values.put(
+                MediaStore.MediaColumns.RELATIVE_PATH,
+                Environment.DIRECTORY_DOWNLOADS + "/ShiftLog"
+            );
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+
+            fileUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (fileUri == null) {
+                throw new IllegalStateException("Android could not create the report file.");
+            }
+
+            try (OutputStream output = resolver.openOutputStream(fileUri, "w")) {
+                if (output == null) {
+                    throw new IllegalStateException("Android could not open the report file.");
+                }
+                output.write(bytes);
+                output.flush();
+            }
+
+            ContentValues ready = new ContentValues();
+            ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            resolver.update(fileUri, ready, null, null);
+
+            JSObject result = new JSObject();
+            result.put("uri", fileUri.toString());
+            result.put("fileName", fileName);
+            result.put("relativePath", "Download/ShiftLog");
+            call.resolve(result);
+        } catch (Exception error) {
+            if (fileUri != null) {
+                try {
+                    getContext().getContentResolver().delete(fileUri, null, null);
+                } catch (Exception ignored) {
+                    // Preserve the original write error.
+                }
+            }
+            call.reject("Could not save the report to Downloads: " + error.getMessage(), error);
+        }
+    }
+}
+"""
+
+
+def install_downloads_plugin() -> None:
+    java_root = Path("android/app/src/main/java")
+    activities = list(java_root.rglob("MainActivity.java"))
+    if len(activities) != 1:
+        raise SystemExit(
+            "Expected exactly one generated MainActivity.java, found "
+            + str(len(activities))
+        )
+
+    activity_file = activities[0]
+    activity = activity_file.read_text(encoding="utf-8")
+    package_match = re.search(r"(?m)^package\s+([A-Za-z0-9_.]+)\s*;", activity)
+    if not package_match:
+        raise SystemExit("Could not determine the Android MainActivity package.")
+    package_name = package_match.group(1)
+    package_path = Path(*package_name.split("."))
+    plugin_file = java_root / package_path / "DownloadsPlugin.java"
+    plugin_file.parent.mkdir(parents=True, exist_ok=True)
+    plugin_file.write_text(
+        "package " + package_name + ";\n\n" + DOWNLOADS_PLUGIN.strip() + "\n",
+        encoding="utf-8",
+    )
+
+    if "registerPlugin(DownloadsPlugin.class)" not in activity:
+        activity = activity.replace(
+            "import com.getcapacitor.BridgeActivity;",
+            "import android.os.Bundle;\nimport com.getcapacitor.BridgeActivity;",
+        )
+        activity = re.sub(
+            r"public\s+class\s+MainActivity\s+extends\s+BridgeActivity\s*\{\s*\}",
+            """public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(DownloadsPlugin.class);
+        super.onCreate(savedInstanceState);
+    }
+}""",
+            activity,
+            count=1,
+        )
+        if "registerPlugin(DownloadsPlugin.class)" not in activity:
+            raise SystemExit("Could not safely register DownloadsPlugin in MainActivity.")
+        activity_file.write_text(activity, encoding="utf-8")
 
 
 def main() -> None:
@@ -39,8 +169,7 @@ def main() -> None:
         raise SystemExit("Could not safely set Android version metadata in app/build.gradle.")
     gradle_file.write_text(gradle, encoding="utf-8")
 
-    # Use one persistent keystore for every CI build. This keeps the APK
-    # certificate stable so Android can install updates over the previous build.
+    # Use one persistent keystore for every CI build.
     keystore_path = os.environ.get("ANDROID_KEYSTORE_PATH", "").strip()
     key_alias = os.environ.get("ANDROID_KEY_ALIAS", "").strip()
     keystore_password = os.environ.get("ANDROID_KEYSTORE_PASSWORD", "")
@@ -81,6 +210,8 @@ android {{
         if count != 1:
             raise SystemExit("Could not safely add the APK installation permission.")
         manifest_file.write_text(manifest, encoding="utf-8")
+
+    install_downloads_plugin()
 
 
 if __name__ == "__main__":
