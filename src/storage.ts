@@ -1,9 +1,9 @@
-import type {AppData,Branch} from "./types";
+import type {AppData,Branch,Coworker} from "./types";
 const KEY="shiftlog:data:v1";
 const RECOVERY_KEY="shiftlog:data:recovery:v1";
 const makeId=()=>crypto.randomUUID();
 export function createStarterData():AppData{
- return {schemaVersion:1,settings:{userName:"",timeFormat:"24",weekStartsOn:"monday",offWeekdays:[]},branches:[],records:[]};
+ return {schemaVersion:1,settings:{userName:"",timeFormat:"24",weekStartsOn:"monday",offWeekdays:[]},branches:[],records:[],coworkers:[]};
 }
 export function loadData():AppData{
  const raw=localStorage.getItem(KEY);
@@ -39,8 +39,12 @@ export function validateAppData(value:unknown):AppData{
  if(v.schemaVersion!==1||!v.settings||!Array.isArray(v.branches)||!Array.isArray(v.records))throw new Error("Unsupported backup format or version.");
  if(typeof v.settings.userName!=="string"||!["12","24"].includes(v.settings.timeFormat||""))throw new Error("Invalid backup settings.");
  for(const b of v.branches){if(!b||typeof b.id!=="string"||typeof b.name!=="string"||!Number.isFinite(b.standardHours)||!Array.isArray(b.shifts))throw new Error("Invalid branch in backup.");for(const s of b.shifts){if(!s||typeof s.id!=="string"||typeof s.name!=="string")throw new Error("Invalid shift in backup.");}}
- for(const r of v.records){if(!r||typeof r.date!=="string"||!["work","off","holiday"].includes(r.type||"")||!Number.isFinite(r.extraMinutes))throw new Error("Invalid day record in backup.");if(r.additionalShifts!==undefined&&!Array.isArray(r.additionalShifts))throw new Error("Invalid additional shifts in backup.");for(const shift of r.additionalShifts||[]){if(!shift||typeof shift.branchId!=="string"||typeof shift.shiftId!=="string"||typeof shift.startTime!=="string"||typeof shift.endTime!=="string"||!Number.isFinite(shift.standardHours))throw new Error("Invalid additional shift in backup.");}}
- return {...v,settings:{...v.settings,offWeekdays:Array.isArray(v.settings.offWeekdays)?v.settings.offWeekdays:[]}} as AppData;
+ if(v.coworkers!==undefined&&!Array.isArray(v.coworkers))throw new Error("Invalid coworker list in local data.");
+ for(const person of v.coworkers||[]){if(!person||typeof person.id!=="string"||typeof person.name!=="string")throw new Error("Invalid coworker in local data.");}
+ for(const r of v.records){if(!r||typeof r.date!=="string"||!["work","off","holiday"].includes(r.type||"")||!Number.isFinite(r.extraMinutes))throw new Error("Invalid day record in backup.");if(r.coworkerIds!==undefined&&(!Array.isArray(r.coworkerIds)||!r.coworkerIds.every(id=>typeof id==="string")))throw new Error("Invalid coworker assignment in local data.");if(r.additionalShifts!==undefined&&!Array.isArray(r.additionalShifts))throw new Error("Invalid additional shifts in backup.");for(const shift of r.additionalShifts||[]){if(!shift||typeof shift.branchId!=="string"||typeof shift.shiftId!=="string"||typeof shift.startTime!=="string"||typeof shift.endTime!=="string"||!Number.isFinite(shift.standardHours))throw new Error("Invalid additional shift in backup.");if(shift.coworkerIds!==undefined&&(!Array.isArray(shift.coworkerIds)||!shift.coworkerIds.every(id=>typeof id==="string")))throw new Error("Invalid coworker assignment in local data.");}}
+ const coworkers=(v.coworkers||[]).map((person:Coworker)=>({...person}));
+ const records=v.records.map(record=>({...record,coworkerIds:record.coworkerIds||[],additionalShifts:record.additionalShifts?.map(shift=>({...shift,coworkerIds:shift.coworkerIds||[]}))}));
+ return {...v,coworkers,records,settings:{...v.settings,offWeekdays:Array.isArray(v.settings.offWeekdays)?v.settings.offWeekdays:[]}} as AppData;
 }
 export function downloadText(filename:string,content:string,type:string){
  const blob=new Blob([content],{type});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=filename;a.click();URL.revokeObjectURL(url);
