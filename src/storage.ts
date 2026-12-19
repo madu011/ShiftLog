@@ -53,7 +53,7 @@ export function validateAppData(value:unknown):AppData{
     ?assignedBranch.shifts.filter(shift=>shift.name.trim().toLocaleLowerCase()===person.shiftName.trim().toLocaleLowerCase()).map(shift=>({branch:assignedBranch,shift}))
     :(v.branches||[]).flatMap(branch=>branch.shifts.filter(shift=>shift.name.trim().toLocaleLowerCase()===person.shiftName.trim().toLocaleLowerCase()).map(shift=>({branch,shift})));
    const inferred=matching.length===1?matching[0]:undefined;
-   const uniqueFullDayBranch=!person.branchId&&isFullDay&&(v.branches||[]).length===1?v.branches[0]:undefined;
+   const uniqueFullDayBranch=!person.branchId&&isFullDay&&(v.branches||[]).length===1?(v.branches||[])[0]:undefined;
    const branchId=person.branchId||inferred?.branch.id||uniqueFullDayBranch?.id;
    const shiftId=isFullDay?undefined:(person.shiftId||inferred?.shift.id);
    return {...person,branchId,shiftId,fullDay:isFullDay,shiftName:isFullDay?"Full Day":(inferred?.shift.name||person.shiftName)};
