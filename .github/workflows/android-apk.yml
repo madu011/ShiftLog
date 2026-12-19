@@ -108,7 +108,7 @@ jobs:
 
             This APK is signed with the repository's stable Android signing key. Keep the GitHub Actions signing secrets unchanged so future APKs can update this installation. Normal in-place updates are designed to preserve local app data; keep a separate JSON backup as an extra precaution.
 
-            What's included: private coworker directory and per-shift coworker selection (kept on-device and excluded from PDF, Excel and JSON exports); direct PDF and Excel saving to Download/ShiftLog without opening the Share panel; saved-day detail navigation; direct shift entry for empty dates; smoother panels, dialogs and dropdowns; corrected Android edge-to-edge insets; reliable scrolling on every page and inside dialogs; multiple shifts per day; branch and shift configuration; overtime/extra hours; date-range reports; and private-data-safe JSON backup/restore.
+            What's included: private coworker directory, per-shift teammates and other-shift coworkers (included in full JSON backups; excluded from PDF and Excel reports); direct PDF and Excel saving to Download/ShiftLog without opening the Share panel; saved-day detail navigation; direct shift entry for empty dates; smoother panels, dialogs and dropdowns; corrected Android edge-to-edge insets; reliable scrolling on every page and inside dialogs; multiple shifts per day; branch and shift configuration; overtime/extra hours; date-range reports; and private-data-safe JSON backup/restore.
 
             To install, download ShiftLog.apk and approve the Android package installer.
           files: |

@@ -243,7 +243,7 @@ export default function App(){
   if(!draft)return;
   if(draft.type==="work"&&(!draft.branchId||!draft.shiftId||!draft.startTime||!draft.endTime)){setNotice("Select a branch and shift, then set its start and end times in Configure.");return;}
   if(draft.type==="work"&&(draft.additionalShifts||[]).some(s=>!s.branchId||!s.shiftId||!s.startTime||!s.endTime)){setNotice("Complete the branch, shift, start and end times for every additional shift.");return;}
-  setData(p=>({...p,records:[...p.records.filter(r=>r.date!==draft.date),{...draft,coworkerIds:draft.coworkerIds||[],additionalShifts:(draft.additionalShifts||[]).map(shift=>({...shift,coworkerIds:shift.coworkerIds||[]})),updatedAt:new Date().toISOString()}].sort((a,b)=>a.date.localeCompare(b.date))}));
+  setData(p=>({...p,records:[...p.records.filter(r=>r.date!==draft.date),{...draft,coworkerIds:draft.coworkerIds||[],otherShiftCoworkerIds:draft.otherShiftCoworkerIds||[],additionalShifts:(draft.additionalShifts||[]).map(shift=>({...shift,coworkerIds:shift.coworkerIds||[]})),updatedAt:new Date().toISOString()}].sort((a,b)=>a.date.localeCompare(b.date))}));
   setEditing(false);setSelectedDate(draft.date);setNotice("Day record saved.");
  };
  const deleteDay=()=>{
@@ -267,16 +267,15 @@ export default function App(){
   setCoworkerNameDraft("");setNotice("Coworker saved on this device.");
  };
  const removeCoworker=(coworkerId:string)=>{
-  setData(p=>({...p,coworkers:p.coworkers.filter(person=>person.id!==coworkerId),records:p.records.map(record=>({...record,coworkerIds:(record.coworkerIds||[]).filter(id=>id!==coworkerId),additionalShifts:(record.additionalShifts||[]).map(shift=>({...shift,coworkerIds:(shift.coworkerIds||[]).filter(id=>id!==coworkerId)}))}))}));
-  setDraft(p=>p?({...p,coworkerIds:(p.coworkerIds||[]).filter(id=>id!==coworkerId),additionalShifts:(p.additionalShifts||[]).map(shift=>({...shift,coworkerIds:(shift.coworkerIds||[]).filter(id=>id!==coworkerId)}))}):p);
+  setData(p=>({...p,coworkers:p.coworkers.filter(person=>person.id!==coworkerId),records:p.records.map(record=>({...record,coworkerIds:(record.coworkerIds||[]).filter(id=>id!==coworkerId),otherShiftCoworkerIds:(record.otherShiftCoworkerIds||[]).filter(id=>id!==coworkerId),additionalShifts:(record.additionalShifts||[]).map(shift=>({...shift,coworkerIds:(shift.coworkerIds||[]).filter(id=>id!==coworkerId)}))}))}));
+  setDraft(p=>p?({...p,coworkerIds:(p.coworkerIds||[]).filter(id=>id!==coworkerId),otherShiftCoworkerIds:(p.otherShiftCoworkerIds||[]).filter(id=>id!==coworkerId),additionalShifts:(p.additionalShifts||[]).map(shift=>({...shift,coworkerIds:(shift.coworkerIds||[]).filter(id=>id!==coworkerId)}))}):p);
   setNotice("Coworker and their saved shift selections were removed.");
  };
 
  const makeBackup=async()=>{
   await showExportLoading("Preparing JSON backup");
-  // Coworker names and per-shift assignments are deliberately excluded from portable backups.
-  const backupRecords=data.records.map(record=>{const copy={...record};delete copy.coworkerIds;copy.additionalShifts=record.additionalShifts?.map(shift=>{const shiftCopy={...shift};delete shiftCopy.coworkerIds;return shiftCopy;});return copy;});
-  const output={...data,coworkers:undefined,records:backupRecords,app:"ShiftLog",exportedAt:new Date().toISOString()};
+  // JSON is a full backup: include the coworker directory and every assignment.
+  const output={...data,app:"ShiftLog",exportedAt:new Date().toISOString()};
   const name="shiftlog-backup-"+today()+".json";
   const serialized=JSON.stringify(output,null,2);
   try{
@@ -295,9 +294,11 @@ export default function App(){
  const readBackup=async(file?:File)=>{
   if(!file)return;
   try{
-   const imported=validateAppData(JSON.parse(await file.text()));
-   const records=imported.records.map(record=>{const copy={...record};delete copy.coworkerIds;copy.additionalShifts=record.additionalShifts?.map(shift=>{const shiftCopy={...shift};delete shiftCopy.coworkerIds;return shiftCopy;});return copy;});
-   setPendingImport({...imported,coworkers:data.coworkers,records});
+   const parsed=JSON.parse(await file.text()) as Partial<AppData>;
+   const imported=validateAppData(parsed);
+   // Older backups predate coworker backups; keep this device's directory when restoring one.
+   if(!Array.isArray(parsed.coworkers))imported.coworkers=data.coworkers;
+   setPendingImport(imported);
   }
   catch(e){setNotice(e instanceof Error?e.message:"Could not read this JSON backup.");}
   if(fileRef.current)fileRef.current.value="";
@@ -306,7 +307,7 @@ export default function App(){
   if(!pendingImport)return;
   try{preserveBeforeRestore(data);}
   catch{setNotice("Could not create a safety copy of the current data. Restore was cancelled.");return;}
-  setData({...pendingImport,coworkers:data.coworkers});setProfileNameDraft(pendingImport.settings.userName);setPendingImport(null);setPage("calendar");setNotice("Backup restored. A copy of the previous data was kept on this device.");
+  setData(pendingImport);setProfileNameDraft(pendingImport.settings.userName);setPendingImport(null);setPage("calendar");setNotice("Backup restored. A copy of the previous data was kept on this device.");
  };
 
  const validReportRange=Boolean(reportStartDate&&reportEndDate&&reportStartDate<=reportEndDate);
@@ -654,7 +655,7 @@ export default function App(){
     {data.branches.length>0&&<div className="branch-key"><span className="branch-key-title">Branch dots</span>{data.branches.map(b=><span className="branch-key-item" key={b.id}><i style={{backgroundColor:branchHue(b.id)}}/><small>{b.name.toLowerCase()}</small></span>)}</div>}
    </div>
    <div className="detail-card" key={selectedDate} ref={detailCardRef}><div className="detail-title"><div><span className="eyebrow">SELECTED DAY</span><h2>{dateLabel(selectedDate,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</h2></div><button className="btn btn-secondary" onClick={()=>recordsMap.has(selectedDate)?editDay(selectedDate):openDay(selectedDate)}><Pencil size={15}/>{recordsMap.has(selectedDate)?"Edit":"Add record"}</button></div>
-    {selectedRecord?<div className="record-summary"><span className={"status-pill "+selectedRecord.type}>{selectedRecord.type==="work"?"Work day":selectedRecord.type==="off"?"Off day":"Holiday"}</span>{selectedRecord.type==="work"&&<><div className="record-grid">{shiftEntries(selectedRecord).map((s,index)=>{const b=branchOf(s.branchId);const template=b?.shifts.find(x=>x.id===s.shiftId);return <div key={index}><span>Shift {index+1}</span><b>{b?.name||"—"} · {template?.name||"—"}</b><small>{formatTime(s.startTime,data.settings.timeFormat)} – {formatTime(s.endTime,data.settings.timeFormat)} · {hoursLabel(durationMinutes(s.startTime,s.endTime))}</small>{coworkerNames(s.coworkerIds).length>0&&<small className="coworker-assignment">With {coworkerNames(s.coworkerIds).join(", ")}</small>}</div>;})}<div><span>Total hours</span><b className="green">{hoursLabel(minutes(selectedRecord))}</b></div>{overlappingShiftMinutes(shiftEntries(selectedRecord))>0&&<div><span>Overlap deducted</span><b className="green">−{hoursLabel(overlappingShiftMinutes(shiftEntries(selectedRecord)))}</b></div>}<div><span>Extra hours</span><b>{hoursLabel(selectedRecord.extraMinutes)}</b></div><div><span>Overtime</span><b>{hoursLabel(overtime(selectedRecord))}</b></div></div></>}{selectedRecord.note&&<p className="note-text">{selectedRecord.note}</p>}</div>:<div className="empty-state"><CalendarDays size={28}/><p>No record for this date yet.</p><button className="text-button" onClick={()=>openDay(selectedDate)}>Add details</button></div>}
+    {selectedRecord?<div className="record-summary"><span className={"status-pill "+selectedRecord.type}>{selectedRecord.type==="work"?"Work day":selectedRecord.type==="off"?"Off day":"Holiday"}</span>{selectedRecord.type==="work"&&<><div className="record-grid">{shiftEntries(selectedRecord).map((s,index)=>{const b=branchOf(s.branchId);const template=b?.shifts.find(x=>x.id===s.shiftId);return <div key={index}><span>Shift {index+1}</span><b>{b?.name||"—"} · {template?.name||"—"}</b><small>{formatTime(s.startTime,data.settings.timeFormat)} – {formatTime(s.endTime,data.settings.timeFormat)} · {hoursLabel(durationMinutes(s.startTime,s.endTime))}</small>{coworkerNames(s.coworkerIds).length>0&&<small className="coworker-assignment">With {coworkerNames(s.coworkerIds).join(", ")}</small>}</div>;})}<div><span>Total hours</span><b className="green">{hoursLabel(minutes(selectedRecord))}</b></div>{overlappingShiftMinutes(shiftEntries(selectedRecord))>0&&<div><span>Overlap deducted</span><b className="green">−{hoursLabel(overlappingShiftMinutes(shiftEntries(selectedRecord)))}</b></div>}<div><span>Extra hours</span><b>{hoursLabel(selectedRecord.extraMinutes)}</b></div><div><span>Overtime</span><b>{hoursLabel(overtime(selectedRecord))}</b></div></div>{coworkerNames(selectedRecord.otherShiftCoworkerIds).length>0&&<div className="other-shift-summary"><span>People working on other shifts</span><b>{coworkerNames(selectedRecord.otherShiftCoworkerIds).join(", ")}</b></div>}</>}{selectedRecord.note&&<p className="note-text">{selectedRecord.note}</p>}</div>:<div className="empty-state"><CalendarDays size={28}/><p>No record for this date yet.</p><button className="text-button" onClick={()=>openDay(selectedDate)}>Add details</button></div>}
    </div>
   </section>}
 
@@ -692,7 +693,7 @@ export default function App(){
    <div className="settings-card coworker-settings-card"><div className="card-heading"><div><h3>Coworkers</h3><span className="muted">Save people here, then select them for each shift.</span></div><Users className="subtle-icon"/></div>
     <div className="coworker-add-row"><input type="text" value={coworkerNameDraft} maxLength={60} placeholder="Coworker name" onChange={e=>setCoworkerNameDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")addCoworker();}}/><button className="btn btn-primary" onClick={addCoworker} disabled={!coworkerNameDraft.trim()}><Plus size={15}/>Add</button></div>
     {data.coworkers.length>0?<div className="coworker-list">{data.coworkers.map(person=><div className="coworker-list-item" key={person.id}><span><Users size={15}/>{person.name}</span><button className="icon-btn small danger" onClick={()=>removeCoworker(person.id)} aria-label={"Remove "+person.name}><Trash2 size={15}/></button></div>)}</div>:<p className="muted coworker-empty">No coworkers saved yet.</p>}
-    <p className="helper"><ShieldCheck size={15}/> Coworker details stay on this device inside ShiftLog. They are not included in PDF, Excel or JSON exports/backups.</p>
+    <p className="helper"><ShieldCheck size={15}/> Coworker details are included in JSON backups, but never in PDF or Excel reports.</p>
    </div>
    <div className="section-subheading"><div><h2>Branches & shifts</h2><p className="muted">Each branch has its own standard hours and shift times.</p></div><button className="btn btn-primary" onClick={()=>setBranchDraft({id:newId(),name:"",standardHours:8,shifts:[{id:newId(),name:"1st",startTime:"",endTime:""},{id:newId(),name:"Middle",startTime:"",endTime:""},{id:newId(),name:"2nd",startTime:"",endTime:""}]})}><Plus size={16}/>Add branch</button></div>
    {data.branches.map(b=><div className="branch-card" key={b.id}><div className="branch-top"><div className="branch-icon"><Store/></div><div className="branch-info"><h3>{b.name}</h3><span>{b.standardHours} standard hours · {b.shifts.length} shift templates</span></div><button className="icon-btn small" onClick={()=>setBranchDraft({...b,shifts:b.shifts.map(s=>({...s}))})}><Pencil size={17}/></button><button className="icon-btn small danger" onClick={()=>removeBranch(b.id)}><Trash2 size={17}/></button></div><div className="shift-list">{b.shifts.map(s=><span key={s.id}>{s.name}<small>{s.startTime&&s.endTime?formatTime(s.startTime,data.settings.timeFormat)+" – "+formatTime(s.endTime,data.settings.timeFormat):"Set times"}</small></span>)}</div></div>)}
@@ -701,7 +702,7 @@ export default function App(){
 
   {page==="backup"&&<section>
    <div className="section-heading"><div><p className="eyebrow">YOUR DATA, YOUR CONTROL</p><h1>Backup & Restore</h1><p className="muted">Export your app data as JSON or restore a previous backup.</p></div><FileJson className="heading-icon"/></div>
-   <div className="backup-card"><div className="backup-illustration"><CloudUpload size={34}/></div><h2>Save a backup</h2><p className="muted">Create one JSON file containing your profile, branches, shift templates and saved day records.</p><button className="btn btn-primary wide" onClick={makeBackup}><Download size={17}/>Export JSON backup</button><div className="tip"><CloudUpload size={16}/><span>On Android, choose Google Drive in the share panel to save your JSON backup to Drive.</span></div></div>
+   <div className="backup-card"><div className="backup-illustration"><CloudUpload size={34}/></div><h2>Save a backup</h2><p className="muted">Create a complete backup with your profile, branches, shift templates, coworkers and every saved day assignment.</p><button className="btn btn-primary wide" onClick={makeBackup}><Download size={17}/>Export JSON backup</button><div className="tip"><CloudUpload size={16}/><span>On Android, choose Google Drive in the share panel to save your JSON backup to Drive.</span></div></div>
    <div className="backup-card"><div className="backup-illustration blue"><Upload size={34}/></div><h2>Restore a backup</h2><p className="muted">Choose a ShiftLog JSON file from your phone or a connected file provider such as Google Drive.</p><button className="btn btn-secondary wide" onClick={()=>fileRef.current?.click()}><Upload size={17}/>Select JSON file</button><input ref={fileRef} hidden type="file" accept=".json,application/json" onChange={e=>readBackup(e.target.files?.[0])}/><div className="tip warning"><ShieldCheck size={16}/><span>Restoring replaces current app data. Export a backup first if you need to keep existing records.</span></div></div>
    <div className="data-summary"><span>Saved work records<b>{data.records.filter(r=>r.type==="work").length}</b></span><span>Branches<b>{data.branches.length}</b></span><span>Storage<b>On this device</b></span></div>
    <div className="backup-card update-card"><div className="backup-illustration"><Download size={34}/></div><h2>App updates</h2><p className="muted">ShiftLog checks GitHub for the newest signed Android release. Download and verify it, then approve the Android installer.</p>
@@ -747,6 +748,7 @@ export default function App(){
      <CoworkerPicker coworkers={data.coworkers} selectedIds={shift.coworkerIds||[]} onChange={coworkerIds=>setDraft(p=>p?{...p,additionalShifts:(p.additionalShifts||[]).map((item,i)=>i===index?{...item,coworkerIds}:item)}:p)}/>
     </div>)}
     <button className="btn btn-secondary wide add-shift-button" onClick={addAnotherShift}><Plus size={16}/>{(draft.additionalShifts||[]).length===0?"Add second shift":"Add another shift"}</button>
+    <CoworkerPicker title="People working on other shifts (not your shift)" coworkers={data.coworkers} selectedIds={draft.otherShiftCoworkerIds||[]} onChange={otherShiftCoworkerIds=>setDraft({...draft,otherShiftCoworkerIds})}/>
     <SelectField label="Extra hours worked (additional to selected shifts)" value={String(draft.extraMinutes)} options={extraChoices.map(m=>({value:String(m),label:m===0?"No extra hours":hoursLabel(m)}))} onChange={value=>setDraft({...draft,extraMinutes:Number(value)})}/>
     <div className="info-strip green-strip"><Activity size={16}/><span>Total: <b>{hoursLabel(minutes(draft))}</b></span><span>Standard: <b>{hoursLabel(standardMinutes(draft))}</b></span><span>Overtime: <b>{hoursLabel(overtime(draft))}</b></span></div>
    </>}
@@ -763,7 +765,7 @@ export default function App(){
 
   {exportOpen&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setExportOpen(false);}}><div className="modal-panel small-modal"><div className="modal-header"><div><p className="eyebrow">REPORT EXPORT</p><h2>Choose time format</h2></div><button className="icon-btn" onClick={()=>setExportOpen(false)}><X/></button></div><p className="muted">Export the complete selected date range, including the daily details and period totals.</p><div className="radio-row"><button className={exportFormat==="12"?"choice active":"choice"} onClick={()=>setExportFormat("12")}>12-hour<small>07:00 AM</small></button><button className={exportFormat==="24"?"choice active":"choice"} onClick={()=>setExportFormat("24")}>24-hour<small>07:00</small></button></div><button className="btn btn-excel wide" onClick={exportExcel} disabled={!validReportRange}><FileSpreadsheet size={17}/>Download Excel (.xlsx)</button><button className="btn btn-pdf wide" onClick={exportPdf} disabled={!validReportRange}><FileText size={17}/>Download PDF (.pdf)</button></div></div>}
 
-  {pendingImport&&<div className="modal-backdrop"><div className="modal-panel small-modal"><div className="modal-header"><div><p className="eyebrow">RESTORE BACKUP</p><h2>Replace current data?</h2></div><button className="icon-btn" onClick={()=>setPendingImport(null)}><X/></button></div><p className="muted">This backup contains {pendingImport.branches.length} branches and {pendingImport.records.length} day records. Restoring replaces the data on this device.</p><div className="modal-actions"><button className="btn btn-secondary" onClick={()=>setPendingImport(null)}>Cancel</button><button className="btn btn-primary" onClick={restoreBackup}>Restore backup</button></div></div></div>}
+  {pendingImport&&<div className="modal-backdrop"><div className="modal-panel small-modal"><div className="modal-header"><div><p className="eyebrow">RESTORE BACKUP</p><h2>Replace current data?</h2></div><button className="icon-btn" onClick={()=>setPendingImport(null)}><X/></button></div><p className="muted">This backup contains {pendingImport.branches.length} branches, {pendingImport.records.length} day records and {pendingImport.coworkers.length} coworkers. Restoring replaces the saved data on this device.</p><div className="modal-actions"><button className="btn btn-secondary" onClick={()=>setPendingImport(null)}>Cancel</button><button className="btn btn-primary" onClick={restoreBackup}>Restore backup</button></div></div></div>}
  </main>;
 }
 
@@ -787,8 +789,8 @@ function SelectField({label,value,options,onChange,placeholder="Choose an option
  </div>;
 }
 
-function CoworkerPicker({coworkers,selectedIds,onChange}:{coworkers:AppData["coworkers"];selectedIds:string[];onChange:(ids:string[])=>void}){
- return <div className="coworker-picker"><div className="coworker-picker-heading"><span>Who worked with you on this shift?</span><small>App only · Not exported</small></div>
+function CoworkerPicker({coworkers,selectedIds,onChange,title="Who worked with you on this shift?"}:{coworkers:AppData["coworkers"];selectedIds:string[];onChange:(ids:string[])=>void;title?:string}){
+ return <div className="coworker-picker"><div className="coworker-picker-heading"><span>{title}</span><small>Saved to JSON · Excluded from reports</small></div>
   {coworkers.length>0?<div className="coworker-options">{coworkers.map(person=>{const selected=selectedIds.includes(person.id);return <button type="button" key={person.id} aria-pressed={selected} className={selected?"coworker-choice selected":"coworker-choice"} onClick={()=>onChange(selected?selectedIds.filter(id=>id!==person.id):[...selectedIds,person.id])}>{selected&&<Check size={14}/>}<span>{person.name}</span></button>;})}</div>:<p className="muted coworker-empty">Add coworker names in Settings first.</p>}
  </div>;
 }
