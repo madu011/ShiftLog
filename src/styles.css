@@ -547,3 +547,27 @@ body{
   animation:none!important;
  }
 }
+
+
+/* Private per-shift coworker selector. */
+.coworker-settings-card{margin-top:14px}
+.coworker-add-row{display:flex;gap:9px;align-items:center;margin:13px 0 10px}
+.coworker-add-row input{flex:1;min-width:0;height:44px;padding:0 13px;border:1px solid #34394b;border-radius:12px;background:#10131d;color:#f4f6ff;font:inherit;outline:none}
+.coworker-add-row input:focus{border-color:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,246,.13)}
+.coworker-add-row .btn{flex:0 0 auto;min-height:44px}
+.coworker-list{display:grid;gap:7px;margin-top:10px}
+.coworker-list-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid rgba(125,139,166,.16);border-radius:12px;background:rgba(255,255,255,.025)}
+.coworker-list-item>span{display:flex;align-items:center;gap:9px;color:#e7eaf4;font-size:13px;min-width:0;overflow-wrap:anywhere}
+.coworker-list-item>span svg{color:#9d8af6;flex:0 0 auto}
+.coworker-empty{font-size:12px;margin:10px 0 2px}
+.coworker-picker{display:grid;gap:9px;margin-top:13px;padding-top:12px;border-top:1px solid rgba(125,139,166,.16)}
+.coworker-picker-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.coworker-picker-heading span{font-size:12px;font-weight:700;color:#e7eaf4}
+.coworker-picker-heading small{font-size:10px;color:#8d95aa}
+.coworker-options{display:flex;flex-wrap:wrap;gap:7px}
+.coworker-choice{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:7px 11px;border:1px solid rgba(125,139,166,.25);border-radius:999px;background:rgba(255,255,255,.035);color:#cbd2e1;font:inherit;font-size:11px;transition:background .18s,border-color .18s,color .18s,transform .18s}
+.coworker-choice:active{transform:scale(.97)}
+.coworker-choice.selected{border-color:rgba(139,92,246,.72);background:rgba(139,92,246,.16);color:#eee8ff}
+.coworker-choice.selected svg{color:#b9a7ff}
+.coworker-assignment{display:block;margin-top:4px;color:#a99bdf!important;font-size:11px!important;line-height:1.4}
+@media(max-width:380px){.coworker-add-row{align-items:stretch}.coworker-add-row .btn{padding-inline:11px}}
