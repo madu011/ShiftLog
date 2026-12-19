@@ -571,3 +571,6 @@ body{
 .coworker-choice.selected svg{color:#b9a7ff}
 .coworker-assignment{display:block;margin-top:4px;color:#a99bdf!important;font-size:11px!important;line-height:1.4}
 @media(max-width:380px){.coworker-add-row{align-items:stretch}.coworker-add-row .btn{padding-inline:11px}}
+
+.other-shift-summary{display:grid;gap:5px;margin:0 0 13px;padding:11px 12px;border:1px solid rgba(139,92,246,.22);border-radius:12px;background:rgba(139,92,246,.07)}
+.other-shift-summary span{font-size:10px;color:#a99bdf}.other-shift-summary b{font-size:12px;color:#e6defd;line-height:1.45;overflow-wrap:anywhere}
