@@ -45,7 +45,7 @@ export function validateAppData(value:unknown):AppData{
  const coworkers=(v.coworkers||[]).map((person:Coworker)=>({...person}));
  const records=v.records.map(record=>{
   const legacy=record.otherShiftCoworkerIds||[];
-  const rawAssignments=record.otherShiftCoworkers||legacy.map(coworkerId=>({coworkerId,shiftName:""}));
+  const rawAssignments:OtherShiftCoworkerAssignment[]=record.otherShiftCoworkers||legacy.map(coworkerId=>({coworkerId,shiftName:""}));
   const otherShiftCoworkers=rawAssignments.map((person:OtherShiftCoworkerAssignment)=>{
    const isFullDay=person.fullDay===true||person.shiftName.trim().toLocaleLowerCase()==="full day";
    const assignedBranch=(v.branches||[]).find(branch=>branch.id===person.branchId);

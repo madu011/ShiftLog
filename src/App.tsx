@@ -691,8 +691,8 @@ export default function App(){
  const teamReportExportRows=visibleTeamRows.flatMap(row=>row.history.map(day=>({
   Name:row.coworker.name,Date:dateLabel(day.date,{day:"2-digit",month:"2-digit",year:"numeric"}),
   Status:day.status,Shifts:day.shifts.join(", "),
-  "Recorded with":day.status==="Off"?"Marked off":day.withMe&&day.otherShift?"Both":day.withMe?"With me":"Other shift",
-  "Hours":Number((day.minutes/60).toFixed(2))
+  "Hours":Number((day.minutes/60).toFixed(2)),
+  "Recorded with":day.status==="Off"?"Marked off":day.withMe&&day.otherShift?"Both":day.withMe?"With me":"Other shift"
  })));
  const exportTeamExcel=async()=>{
   await showExportLoading("Preparing team Excel report");
@@ -815,7 +815,7 @@ export default function App(){
       <Stat icon={<CalendarDays/>} label="Off-day records" value={String(teamOffDayTotal)} accent="pink"/>
       <Stat icon={<Clock3/>} label="Shift assignments" value={String(teamShiftTotal)} accent="purple"/><Stat icon={<Clock3/>} label="Team hours" value={hoursLabel(teamTotalMinutes)} accent="purple"/>
      </div>
-     <p className="team-report-note">Coworker hours use the selected branch shift times. Full Day totals the configured shifts for that branch, counting overlapping time once. No extra hours are added. Off days count only when explicitly marked.</p>
+     <p className="team-report-note">Coworker hours use the selected branch shift times. Full Day totals the configured shifts for that branch, counting overlapping time once. No extra hours are added. Older assignments saved with a shift name only may need a branch selected once. Off days count only when explicitly marked.</p>
      {selectedTeamRow?<div className="chart-card team-person-detail">
       <div className="team-person-detail-heading"><div><h3>{selectedTeamRow.coworker.name}</h3><span className="muted">{selectedTeamRow.workedDays} work days · {selectedTeamRow.offDays} off days · {hoursLabel(selectedTeamRow.totalMinutes)} total</span></div><button type="button" className="text-button" onClick={()=>setSelectedTeamCoworkerId("all")}><Users size={14}/>All coworkers</button></div>
       <div className="table-wrap team-history-table"><table><thead><tr><th>Date</th><th>Status</th><th>Branch / Shift</th><th>Hours</th><th>Recorded with</th></tr></thead><tbody>{selectedTeamRow.history.map(day=><tr key={day.date}><td>{dateLabel(day.date,{day:"numeric",month:"short",year:"numeric"})}</td><td><span className={day.status==="Work"?"team-status work":"team-status off"}>{day.status}</span></td><td>{day.shifts.length?day.shifts.join(", "):"—"}</td><td>{day.minutes>0?hoursLabel(day.minutes):"—"}</td><td>{day.status==="Off"?"Marked off":day.withMe&&day.otherShift?"Both":day.withMe?"With me":"Other shift"}</td></tr>)}</tbody></table></div>
