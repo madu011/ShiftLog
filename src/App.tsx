@@ -6,7 +6,7 @@ import {Bar,BarChart,CartesianGrid,Cell,Pie,PieChart,ResponsiveContainer,Tooltip
 import {jsPDF} from "jspdf";
 import autoTable from "jspdf-autotable";
 import * as XLSX from "xlsx";
-import type {AppData,Branch,DayRecord,DayType,WorkShiftEntry} from "./types";
+import type {AppData,Branch,DayRecord,DayType,OtherShiftCoworkerAssignment,WorkShiftEntry} from "./types";
 import {createStarterData,dateLabel,downloadText,durationMinutes,formatTime,hoursLabel,loadData,preserveBeforeRestore,saveData,validateAppData} from "./storage";
 import {APP_VERSION,checkLatestAppUpdate,downloadAppUpdate,installDownloadedUpdate,isNewerAppVersion,type AppUpdate} from "./update";
 
@@ -184,6 +184,7 @@ export default function App(){
  const recordsMap=useMemo(()=>new Map(data.records.map(r=>[r.date,r])),[data.records]);
  const branchOf=(branchId?:string)=>data.branches.find(b=>b.id===branchId);
  const coworkerNames=(ids?:string[])=>data.coworkers.filter(person=>(ids||[]).includes(person.id)).map(person=>person.name);
+ const otherShiftNames=Array.from(new Set(data.branches.flatMap(branch=>branch.shifts.map(shift=>shift.name.trim()).filter(Boolean))));
  const selectedRecord=recordsMap.get(selectedDate)||(data.settings.offWeekdays.includes(new Date(selectedDate+"T12:00:00").getDay())?{date:selectedDate,type:"off" as const,extraMinutes:0,standardHours:0,note:"Regular day off",updatedAt:""}:undefined);
  const branchName=(r:DayRecord)=>branchOf(r.branchId)?.name||"";
  const shiftName=(r:DayRecord)=>branchOf(r.branchId)?.shifts.find(s=>s.id===r.shiftId)?.name||"";
@@ -210,7 +211,7 @@ export default function App(){
  const editDay=(date:string)=>{
   const record=recordsMap.get(date);
   if(!record)return;
-  setDraft({...record,additionalShifts:record.additionalShifts?.map(shift=>({...shift}))});
+  setDraft({...record,otherShiftCoworkers:(record.otherShiftCoworkers||[]).map(person=>({...person})),additionalShifts:record.additionalShifts?.map(shift=>({...shift}))});
   setEditing(true);
  };
  const changeBranch=(branchId:string)=>{
@@ -232,6 +233,9 @@ export default function App(){
   setDraft(p=>{if(!p)return p;const branch=branchOf(p.branchId)||data.branches[0];if(!branch){setNotice("Add a branch and shift template in Configure first.");return p;}const used=[p.shiftId,...(p.additionalShifts||[]).filter(x=>x.branchId===branch.id).map(x=>x.shiftId)];const shift=branch.shifts.find(s=>s.name.toLowerCase().includes("2nd")&&!used.includes(s.id))||branch.shifts.find(s=>!used.includes(s.id))||branch.shifts[0];if(!shift){setNotice("Add shift templates in Configure first.");return p;}const entry:WorkShiftEntry={branchId:branch.id,shiftId:shift.id,startTime:shift.startTime,endTime:shift.endTime,standardHours:branch.standardHours,coworkerIds:[]};return {...p,additionalShifts:[...(p.additionalShifts||[]),entry]};});
  };
  const removeAdditionalShift=(index:number)=>setDraft(p=>p?{...p,additionalShifts:(p.additionalShifts||[]).filter((_,i)=>i!==index)}:p);
+ const addOtherShiftCoworker=()=>setDraft(p=>p?{...p,otherShiftCoworkers:[...(p.otherShiftCoworkers||[]),{coworkerId:"",shiftName:otherShiftNames[0]||""}]}:p);
+ const updateOtherShiftCoworker=(index:number,changes:Partial<OtherShiftCoworkerAssignment>)=>setDraft(p=>p?{...p,otherShiftCoworkers:(p.otherShiftCoworkers||[]).map((person,i)=>i===index?{...person,...changes}:person)}:p);
+ const removeOtherShiftCoworker=(index:number)=>setDraft(p=>p?{...p,otherShiftCoworkers:(p.otherShiftCoworkers||[]).filter((_,i)=>i!==index)}:p);
  const saveProfileName=()=>{
   const name=profileNameDraft.trim();
   if(!name){setNotice("Enter your name before saving your profile.");return;}
@@ -243,7 +247,7 @@ export default function App(){
   if(!draft)return;
   if(draft.type==="work"&&(!draft.branchId||!draft.shiftId||!draft.startTime||!draft.endTime)){setNotice("Select a branch and shift, then set its start and end times in Configure.");return;}
   if(draft.type==="work"&&(draft.additionalShifts||[]).some(s=>!s.branchId||!s.shiftId||!s.startTime||!s.endTime)){setNotice("Complete the branch, shift, start and end times for every additional shift.");return;}
-  setData(p=>({...p,records:[...p.records.filter(r=>r.date!==draft.date),{...draft,coworkerIds:draft.coworkerIds||[],otherShiftCoworkerIds:draft.otherShiftCoworkerIds||[],additionalShifts:(draft.additionalShifts||[]).map(shift=>({...shift,coworkerIds:shift.coworkerIds||[]})),updatedAt:new Date().toISOString()}].sort((a,b)=>a.date.localeCompare(b.date))}));
+  setData(p=>({...p,records:[...p.records.filter(r=>r.date!==draft.date),{...draft,coworkerIds:draft.coworkerIds||[],otherShiftCoworkers:(draft.otherShiftCoworkers||[]).filter(person=>person.coworkerId).map(person=>({...person})),additionalShifts:(draft.additionalShifts||[]).map(shift=>({...shift,coworkerIds:shift.coworkerIds||[]})),updatedAt:new Date().toISOString()}].sort((a,b)=>a.date.localeCompare(b.date))}));
   setEditing(false);setSelectedDate(draft.date);setNotice("Day record saved.");
  };
  const deleteDay=()=>{
@@ -267,8 +271,8 @@ export default function App(){
   setCoworkerNameDraft("");setNotice("Coworker saved on this device.");
  };
  const removeCoworker=(coworkerId:string)=>{
-  setData(p=>({...p,coworkers:p.coworkers.filter(person=>person.id!==coworkerId),records:p.records.map(record=>({...record,coworkerIds:(record.coworkerIds||[]).filter(id=>id!==coworkerId),otherShiftCoworkerIds:(record.otherShiftCoworkerIds||[]).filter(id=>id!==coworkerId),additionalShifts:(record.additionalShifts||[]).map(shift=>({...shift,coworkerIds:(shift.coworkerIds||[]).filter(id=>id!==coworkerId)}))}))}));
-  setDraft(p=>p?({...p,coworkerIds:(p.coworkerIds||[]).filter(id=>id!==coworkerId),otherShiftCoworkerIds:(p.otherShiftCoworkerIds||[]).filter(id=>id!==coworkerId),additionalShifts:(p.additionalShifts||[]).map(shift=>({...shift,coworkerIds:(shift.coworkerIds||[]).filter(id=>id!==coworkerId)}))}):p);
+  setData(p=>({...p,coworkers:p.coworkers.filter(person=>person.id!==coworkerId),records:p.records.map(record=>({...record,coworkerIds:(record.coworkerIds||[]).filter(id=>id!==coworkerId),otherShiftCoworkers:(record.otherShiftCoworkers||[]).filter(person=>person.coworkerId!==coworkerId),otherShiftCoworkerIds:(record.otherShiftCoworkerIds||[]).filter(id=>id!==coworkerId),additionalShifts:(record.additionalShifts||[]).map(shift=>({...shift,coworkerIds:(shift.coworkerIds||[]).filter(id=>id!==coworkerId)}))}))}));
+  setDraft(p=>p?({...p,coworkerIds:(p.coworkerIds||[]).filter(id=>id!==coworkerId),otherShiftCoworkers:(p.otherShiftCoworkers||[]).filter(person=>person.coworkerId!==coworkerId),otherShiftCoworkerIds:(p.otherShiftCoworkerIds||[]).filter(id=>id!==coworkerId),additionalShifts:(p.additionalShifts||[]).map(shift=>({...shift,coworkerIds:(shift.coworkerIds||[]).filter(id=>id!==coworkerId)}))}):p);
   setNotice("Coworker and their saved shift selections were removed.");
  };
 
@@ -655,7 +659,7 @@ export default function App(){
     {data.branches.length>0&&<div className="branch-key"><span className="branch-key-title">Branch dots</span>{data.branches.map(b=><span className="branch-key-item" key={b.id}><i style={{backgroundColor:branchHue(b.id)}}/><small>{b.name.toLowerCase()}</small></span>)}</div>}
    </div>
    <div className="detail-card" key={selectedDate} ref={detailCardRef}><div className="detail-title"><div><span className="eyebrow">SELECTED DAY</span><h2>{dateLabel(selectedDate,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</h2></div><button className="btn btn-secondary" onClick={()=>recordsMap.has(selectedDate)?editDay(selectedDate):openDay(selectedDate)}><Pencil size={15}/>{recordsMap.has(selectedDate)?"Edit":"Add record"}</button></div>
-    {selectedRecord?<div className="record-summary"><span className={"status-pill "+selectedRecord.type}>{selectedRecord.type==="work"?"Work day":selectedRecord.type==="off"?"Off day":"Holiday"}</span>{selectedRecord.type==="work"&&<><div className="record-grid">{shiftEntries(selectedRecord).map((s,index)=>{const b=branchOf(s.branchId);const template=b?.shifts.find(x=>x.id===s.shiftId);return <div key={index}><span>Shift {index+1}</span><b>{b?.name||"—"} · {template?.name||"—"}</b><small>{formatTime(s.startTime,data.settings.timeFormat)} – {formatTime(s.endTime,data.settings.timeFormat)} · {hoursLabel(durationMinutes(s.startTime,s.endTime))}</small>{coworkerNames(s.coworkerIds).length>0&&<small className="coworker-assignment">With {coworkerNames(s.coworkerIds).join(", ")}</small>}</div>;})}<div><span>Total hours</span><b className="green">{hoursLabel(minutes(selectedRecord))}</b></div>{overlappingShiftMinutes(shiftEntries(selectedRecord))>0&&<div><span>Overlap deducted</span><b className="green">−{hoursLabel(overlappingShiftMinutes(shiftEntries(selectedRecord)))}</b></div>}<div><span>Extra hours</span><b>{hoursLabel(selectedRecord.extraMinutes)}</b></div><div><span>Overtime</span><b>{hoursLabel(overtime(selectedRecord))}</b></div></div>{coworkerNames(selectedRecord.otherShiftCoworkerIds).length>0&&<div className="other-shift-summary"><span>People working on other shifts</span><b>{coworkerNames(selectedRecord.otherShiftCoworkerIds).join(", ")}</b></div>}</>}{selectedRecord.note&&<p className="note-text">{selectedRecord.note}</p>}</div>:<div className="empty-state"><CalendarDays size={28}/><p>No record for this date yet.</p><button className="text-button" onClick={()=>openDay(selectedDate)}>Add details</button></div>}
+    {selectedRecord?<div className="record-summary"><span className={"status-pill "+selectedRecord.type}>{selectedRecord.type==="work"?"Work day":selectedRecord.type==="off"?"Off day":"Holiday"}</span>{selectedRecord.type==="work"&&<><div className="record-grid">{shiftEntries(selectedRecord).map((s,index)=>{const b=branchOf(s.branchId);const template=b?.shifts.find(x=>x.id===s.shiftId);return <div key={index}><span>Shift {index+1}</span><b>{b?.name||"—"} · {template?.name||"—"}</b><small>{formatTime(s.startTime,data.settings.timeFormat)} – {formatTime(s.endTime,data.settings.timeFormat)} · {hoursLabel(durationMinutes(s.startTime,s.endTime))}</small>{coworkerNames(s.coworkerIds).length>0&&<small className="coworker-assignment">With {coworkerNames(s.coworkerIds).join(", ")}</small>}</div>;})}<div><span>Total hours</span><b className="green">{hoursLabel(minutes(selectedRecord))}</b></div>{overlappingShiftMinutes(shiftEntries(selectedRecord))>0&&<div><span>Overlap deducted</span><b className="green">−{hoursLabel(overlappingShiftMinutes(shiftEntries(selectedRecord)))}</b></div>}<div><span>Extra hours</span><b>{hoursLabel(selectedRecord.extraMinutes)}</b></div><div><span>Overtime</span><b>{hoursLabel(overtime(selectedRecord))}</b></div></div>{(selectedRecord.otherShiftCoworkers||[]).length>0&&<div className="other-shift-summary"><span>Other shift team</span>{selectedRecord.otherShiftCoworkers!.map((person,index)=><b key={index}>{coworkerNames([person.coworkerId])[0]||"Unknown"} · {person.shiftName||"Shift not set"}</b>)}</div>}</>}{selectedRecord.note&&<p className="note-text">{selectedRecord.note}</p>}</div>:<div className="empty-state"><CalendarDays size={28}/><p>No record for this date yet.</p><button className="text-button" onClick={()=>openDay(selectedDate)}>Add details</button></div>}
    </div>
   </section>}
 
@@ -748,7 +752,21 @@ export default function App(){
      <CoworkerPicker coworkers={data.coworkers} selectedIds={shift.coworkerIds||[]} onChange={coworkerIds=>setDraft(p=>p?{...p,additionalShifts:(p.additionalShifts||[]).map((item,i)=>i===index?{...item,coworkerIds}:item)}:p)}/>
     </div>)}
     <button className="btn btn-secondary wide add-shift-button" onClick={addAnotherShift}><Plus size={16}/>{(draft.additionalShifts||[]).length===0?"Add second shift":"Add another shift"}</button>
-    <CoworkerPicker title="People working on other shifts (not your shift)" coworkers={data.coworkers} selectedIds={draft.otherShiftCoworkerIds||[]} onChange={otherShiftCoworkerIds=>setDraft({...draft,otherShiftCoworkerIds})}/>
+    <div className="other-shift-team-editor">
+     <div className="other-shift-team-heading"><div><b>Other shift team</b><small>Name + shift only</small></div><Users size={17}/></div>
+     {(draft.otherShiftCoworkers||[]).map((person,index)=>{
+      const ownIds=new Set([...(draft.coworkerIds||[]),...(draft.additionalShifts||[]).flatMap(shift=>shift.coworkerIds||[])]);
+      const usedIds=new Set((draft.otherShiftCoworkers||[]).filter((_,i)=>i!==index).map(item=>item.coworkerId).filter(Boolean));
+      const personOptions=data.coworkers.filter(item=>!ownIds.has(item.id)&&(!usedIds.has(item.id)||item.id===person.coworkerId)).map(item=>({value:item.id,label:item.name}));
+      return <div className="other-shift-row" key={index}>
+       <SelectField label="Name" value={person.coworkerId} placeholder="Choose name" options={personOptions} onChange={coworkerId=>updateOtherShiftCoworker(index,{coworkerId})}/>
+       <SelectField label="Shift" value={person.shiftName} placeholder="Choose shift" options={otherShiftNames.map(name=>({value:name,label:name}))} onChange={shiftName=>updateOtherShiftCoworker(index,{shiftName})}/>
+       <button type="button" className="icon-btn small danger other-shift-remove" onClick={()=>removeOtherShiftCoworker(index)} aria-label="Remove person"><Trash2 size={15}/></button>
+      </div>;
+     })}
+     <button type="button" className="btn btn-secondary wide other-shift-add" onClick={addOtherShiftCoworker} disabled={!data.coworkers.length||!otherShiftNames.length}><Plus size={15}/>{(draft.otherShiftCoworkers||[]).length?"Add another person":"Select other shift people"}</button>
+     {(!data.coworkers.length||!otherShiftNames.length)&&<small className="other-shift-hint">{!data.coworkers.length?"Add coworker names in Settings first.":"Add shift names in Settings first."}</small>}
+    </div>
     <SelectField label="Extra hours worked (additional to selected shifts)" value={String(draft.extraMinutes)} options={extraChoices.map(m=>({value:String(m),label:m===0?"No extra hours":hoursLabel(m)}))} onChange={value=>setDraft({...draft,extraMinutes:Number(value)})}/>
     <div className="info-strip green-strip"><Activity size={16}/><span>Total: <b>{hoursLabel(minutes(draft))}</b></span><span>Standard: <b>{hoursLabel(standardMinutes(draft))}</b></span><span>Overtime: <b>{hoursLabel(overtime(draft))}</b></span></div>
    </>}
