@@ -638,3 +638,14 @@ body{
  .team-summary-table table{min-width:720px}
  .team-history-table table{min-width:560px}
 }
+
+
+/* Coworker rename controls and visible off-day labels. */
+.coworker-list-actions{display:flex;align-items:center;gap:5px;flex:0 0 auto}
+.coworker-edit-input{flex:1;min-width:0;height:38px;padding:0 10px;border:1px solid #6554a0;border-radius:10px;background:#10131d;color:#f4f6ff;font:inherit;font-size:12px;outline:none}
+.coworker-edit-input:focus{border-color:#a78bfa;box-shadow:0 0 0 3px rgba(139,92,246,.14)}
+.coworker-off-summary{margin:12px 0;padding:12px;border:1px solid rgba(239,111,151,.3);border-radius:14px;background:linear-gradient(145deg,rgba(91,38,57,.28),rgba(25,25,35,.9))}
+.coworker-off-summary-list{display:grid;gap:7px;margin-top:10px}
+.coworker-off-summary-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid rgba(239,111,151,.18);border-radius:10px;background:rgba(255,255,255,.025)}
+.coworker-off-summary-row b{font-size:12px;color:#f4eaf0;overflow-wrap:anywhere}
+@media(max-width:380px){.coworker-edit-input{font-size:11px;padding-inline:8px}.coworker-list-actions{gap:3px}}
