@@ -595,3 +595,45 @@ body{
 .other-shift-remove{margin-bottom:14px}
 .other-shift-add{margin-top:2px}
 @media(max-width:360px){.other-shift-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 34px;gap:5px}}
+
+
+/* Local clock seconds setting. */
+.setting-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:12px;padding:12px 13px;border:1px solid #303649;border-radius:13px;background:rgba(255,255,255,.025)}
+.setting-toggle-row>div{display:grid;gap:4px;min-width:0}
+.setting-toggle-row b{font-size:12px;color:#e9eaf3}
+.setting-toggle-row small{font-size:10px;color:#9198aa;line-height:1.4}
+.setting-switch{width:48px;height:28px;flex:0 0 48px;padding:3px;border:1px solid #464d60;border-radius:99px;background:#272c3a;display:flex;align-items:center;justify-content:flex-start}
+.setting-switch span{width:20px;height:20px;border-radius:50%;background:#aab1c1;transition:transform .2s ease,background .2s ease}
+.setting-switch.active{background:#315b4c;border-color:#3c9d78}
+.setting-switch.active span{transform:translateX(20px);background:#70e3b3}
+
+/* Personal and team report tabs share one date range but remain separate reports. */
+.report-mode-tabs{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:0 0 14px;padding:5px;border:1px solid #2e3444;border-radius:14px;background:#141824}
+.report-mode-tabs button{min-height:42px;display:flex;align-items:center;justify-content:center;gap:8px;border:1px solid transparent;border-radius:10px;background:transparent;color:#9ca4b6;font-size:12px;font-weight:700}
+.report-mode-tabs button.active{border-color:#5c4b91;background:linear-gradient(120deg,#28213d,#202b36);color:#eee8ff;box-shadow:0 5px 14px #0003}
+.team-report-view{animation:pageEnter .24s ease both}
+.team-report-intro{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 12px}
+.team-report-intro h2{font-size:20px;margin:3px 0 5px}
+.team-report-note{margin:0 0 14px;padding:10px 12px;border:1px solid #354354;border-radius:12px;background:#151e29;color:#aebbd0;font-size:10px;line-height:1.55}
+.team-summary-table td,.team-summary-table th,.team-history-table td,.team-history-table th{white-space:nowrap}
+.team-person-name{font-size:12px;font-weight:800;color:#f0ecff}
+.team-person-detail{padding:15px}
+.team-person-detail-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.team-person-detail-heading h3{font-size:16px;margin:0 0 4px}
+.team-person-detail-heading .text-button{flex:0 0 auto}
+.team-status{display:inline-flex;padding:4px 8px;border-radius:30px;font-size:10px;font-weight:800}
+.team-status.work{background:#103b30;color:#71e2b2}
+.team-status.off{background:#482530;color:#ffacbc}
+.team-history-table{max-height:420px;overflow:auto}
+.team-report-view .export-actions{margin-top:13px}
+.coworker-off-card{margin:12px 0;padding:12px;border:1px solid #3e354e;border-radius:14px;background:linear-gradient(145deg,#211b30,#171923)}
+.coworker-off-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#c9baff}
+.coworker-off-heading>div{display:grid;gap:3px}
+.coworker-off-heading b{font-size:12px;color:#eee8ff}
+.coworker-off-heading small{font-size:10px;color:#a99bba;line-height:1.4}
+@media(max-width:390px){
+ .team-report-intro h2{font-size:18px}
+ .team-person-detail-heading{align-items:flex-start;flex-direction:column}
+ .team-summary-table table{min-width:650px}
+ .team-history-table table{min-width:490px}
+}
