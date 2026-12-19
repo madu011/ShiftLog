@@ -764,7 +764,7 @@ export default function App(){
   </section>}
 
   {page==="reports"&&<section>
-   <div className="section-heading"><div><p className="eyebrow">YOUR WORK ANALYTICS</p><h1>Reports</h1><p className="muted">Choose a date range to view and export every day in that period.</p></div><button className="icon-btn" onClick={()=>reportMode==="personal"?setExportOpen(true):void exportTeamExcel()} aria-label={reportMode==="personal"?"Export personal report":"Export team report"} disabled={!validReportRange}><Download/></button></div>
+   <div className="section-heading"><div><p className="eyebrow">YOUR WORK ANALYTICS</p><h1>Reports</h1><p className="muted">Choose a date range to view and export every day in that period.</p></div><button className="icon-btn" onClick={()=>reportMode==="personal"?setExportOpen(true):void exportTeamExcel()} aria-label={reportMode==="personal"?"Export personal report":"Export team report"} disabled={!validReportRange||(reportMode==="team"&&!visibleTeamRows.length)}><Download/></button></div>
    <div className="report-mode-tabs" role="tablist" aria-label="Report type"><button type="button" role="tab" aria-selected={reportMode==="personal"} className={reportMode==="personal"?"active":""} onClick={()=>setReportMode("personal")}><UserRound size={15}/>My Report</button><button type="button" role="tab" aria-selected={reportMode==="team"} className={reportMode==="team"?"active":""} onClick={()=>setReportMode("team")}><Users size={15}/>Team Reports</button></div>
    <div className="report-range-card">
     <div className="report-range-fields">
@@ -940,7 +940,7 @@ function SelectField({label,value,options,onChange,placeholder="Choose an option
 }
 
 function CoworkerPicker({coworkers,selectedIds,onChange,title="Who worked with you on this shift?",excludedIds=[]}:{coworkers:AppData["coworkers"];selectedIds:string[];onChange:(ids:string[])=>void;title?:string;excludedIds?:string[]}){
- return <div className="coworker-picker"><div className="coworker-picker-heading"><span>{title}</span><small>Saved to JSON · Excluded from reports</small></div>
+ return <div className="coworker-picker"><div className="coworker-picker-heading"><span>{title}</span><small>Saved to JSON · Included in Team Reports</small></div>
   {coworkers.filter(person=>selectedIds.includes(person.id)||!excludedIds.includes(person.id)).length>0?<div className="coworker-options">{coworkers.filter(person=>selectedIds.includes(person.id)||!excludedIds.includes(person.id)).map(person=>{const selected=selectedIds.includes(person.id);return <button type="button" key={person.id} aria-pressed={selected} className={selected?"coworker-choice selected":"coworker-choice"} onClick={()=>onChange(selected?selectedIds.filter(id=>id!==person.id):[...selectedIds,person.id])}>{selected&&<Check size={14}/>}<span>{person.name}</span></button>;})}</div>:<p className="muted coworker-empty">Add coworker names in Settings first.</p>}
  </div>;
 }
