@@ -12,8 +12,8 @@ import {APP_VERSION,checkLatestAppUpdate,downloadAppUpdate,installDownloadedUpda
 
 type Page="calendar"|"reports"|"profile"|"configure"|"backup";
 type ExportFeedback={status:"loading"|"success"|"error";title:string;message:string;fileName?:string};
-type CoworkerDayReport={date:string;status:"Work"|"Off";shifts:string[];withMe:boolean;otherShift:boolean};
-type CoworkerReportRow={coworker:{id:string;name:string};history:CoworkerDayReport[];workedDays:number;offDays:number;shiftCount:number;withMeDays:number;otherShiftDays:number};
+type CoworkerDayReport={date:string;status:"Work"|"Off";shifts:string[];withMe:boolean;otherShift:boolean;minutes:number};
+type CoworkerReportRow={coworker:{id:string;name:string};history:CoworkerDayReport[];workedDays:number;offDays:number;shiftCount:number;withMeDays:number;otherShiftDays:number;totalMinutes:number};
 type DownloadsPlugin = {
  saveFile(options:{fileName:string;mimeType:string;base64Data:string}):Promise<{uri:string;fileName:string;relativePath:string}>;
 };
@@ -50,6 +50,7 @@ const overlappingShiftMinutes=(entries:WorkShiftEntry[])=>{
  return overlap;
 };
 const coveredShiftMinutes=(entries:WorkShiftEntry[])=>Math.max(0,entries.reduce((total,s)=>total+durationMinutes(s.startTime,s.endTime),0)-overlappingShiftMinutes(entries));
+const fullDayMinutes=(branch?:Branch)=>branch?coveredShiftMinutes(branch.shifts.map(shift=>({branchId:branch.id,shiftId:shift.id,startTime:shift.startTime,endTime:shift.endTime,standardHours:branch.standardHours}))):0;
 const minutes=(r:DayRecord)=>r.type==="work"?coveredShiftMinutes(shiftEntries(r))+r.extraMinutes:0;
 const standardMinutes=(r:DayRecord)=>r.type==="work"?Math.max(0,shiftEntries(r).reduce((total,s)=>total+s.standardHours*60,0)-overlappingShiftMinutes(shiftEntries(r))):0;
 const overtime=(r:DayRecord)=>Math.max(0,minutes(r)-standardMinutes(r));
@@ -237,8 +238,28 @@ export default function App(){
   setDraft(p=>{if(!p)return p;const branch=branchOf(p.branchId)||data.branches[0];if(!branch){setNotice("Add a branch and shift template in Configure first.");return p;}const used=[p.shiftId,...(p.additionalShifts||[]).filter(x=>x.branchId===branch.id).map(x=>x.shiftId)];const shift=branch.shifts.find(s=>s.name.toLowerCase().includes("2nd")&&!used.includes(s.id))||branch.shifts.find(s=>!used.includes(s.id))||branch.shifts[0];if(!shift){setNotice("Add shift templates in Configure first.");return p;}const entry:WorkShiftEntry={branchId:branch.id,shiftId:shift.id,startTime:shift.startTime,endTime:shift.endTime,standardHours:branch.standardHours,coworkerIds:[]};return {...p,additionalShifts:[...(p.additionalShifts||[]),entry]};});
  };
  const removeAdditionalShift=(index:number)=>setDraft(p=>p?{...p,additionalShifts:(p.additionalShifts||[]).filter((_,i)=>i!==index)}:p);
- const addOtherShiftCoworker=()=>setDraft(p=>p?{...p,otherShiftCoworkers:[...(p.otherShiftCoworkers||[]),{coworkerId:"",shiftName:otherShiftNames[0]||""}]}:p);
+ const addOtherShiftCoworker=()=>setDraft(p=>{if(!p)return p;const branch=data.branches[0];const shift=branch?.shifts[0];return {...p,otherShiftCoworkers:[...(p.otherShiftCoworkers||[]),{coworkerId:"",branchId:branch?.id||"",shiftId:shift?.id||"",shiftName:shift?.name||"",fullDay:false}]};});
  const updateOtherShiftCoworker=(index:number,changes:Partial<OtherShiftCoworkerAssignment>)=>setDraft(p=>p?{...p,otherShiftCoworkers:(p.otherShiftCoworkers||[]).map((person,i)=>i===index?{...person,...changes}:person)}:p);
+
+  const changeOtherShiftBranch=(index:number,branchId:string)=>{
+   const branch=branchOf(branchId);
+   setDraft(p=>p?{...p,otherShiftCoworkers:(p.otherShiftCoworkers||[]).map((person,i)=>{
+    if(i!==index)return person;
+    if(person.fullDay)return {...person,branchId,shiftId:undefined,shiftName:"Full Day"};
+    const matching=branch?.shifts.find(shift=>shift.name.trim().toLocaleLowerCase()===person.shiftName.trim().toLocaleLowerCase())||branch?.shifts[0];
+    return {...person,branchId,shiftId:matching?.id||"",shiftName:matching?.name||"",fullDay:false};
+   })}:p);
+  };
+  const changeOtherShiftSelection=(index:number,value:string)=>{
+   setDraft(p=>p?{...p,otherShiftCoworkers:(p.otherShiftCoworkers||[]).map((person,i)=>{
+    if(i!==index)return person;
+    if(value==="__SHIFTLOG_FULL_DAY__")return {...person,fullDay:true,shiftId:undefined,shiftName:"Full Day"};
+    const branch=data.branches.find(item=>item.id===person.branchId);
+    const shift=branch?.shifts.find(item=>item.id===value);
+    return {...person,fullDay:false,shiftId:shift?.id||"",shiftName:shift?.name||""};
+   })}:p);
+  };
+
  const removeOtherShiftCoworker=(index:number)=>setDraft(p=>p?{...p,otherShiftCoworkers:(p.otherShiftCoworkers||[]).filter((_,i)=>i!==index)}:p);
  const saveProfileName=()=>{
   const name=profileNameDraft.trim();
