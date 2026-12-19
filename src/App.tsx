@@ -12,6 +12,8 @@ import {APP_VERSION,checkLatestAppUpdate,downloadAppUpdate,installDownloadedUpda
 
 type Page="calendar"|"reports"|"profile"|"configure"|"backup";
 type ExportFeedback={status:"loading"|"success"|"error";title:string;message:string;fileName?:string};
+type CoworkerDayReport={date:string;status:"Work"|"Off";shifts:string[];withMe:boolean;otherShift:boolean};
+type CoworkerReportRow={coworker:{id:string;name:string};history:CoworkerDayReport[];workedDays:number;offDays:number;shiftCount:number;withMeDays:number;otherShiftDays:number};
 type DownloadsPlugin = {
  saveFile(options:{fileName:string;mimeType:string;base64Data:string}):Promise<{uri:string;fileName:string;relativePath:string}>;
 };
@@ -84,6 +86,8 @@ export default function App(){
  const [coworkerNameDraft,setCoworkerNameDraft]=useState("");
  const [reportStartDate,setReportStartDate]=useState(()=>today().slice(0,7)+"-01");
  const [reportEndDate,setReportEndDate]=useState(today());
+ const [reportMode,setReportMode]=useState<"personal"|"team">("personal");
+ const [selectedTeamCoworkerId,setSelectedTeamCoworkerId]=useState("all");
  const [exportFormat,setExportFormat]=useState<"12"|"24">("24");
  const [exportOpen,setExportOpen]=useState(false);
  const [notice,setNotice]=useState("");
@@ -180,7 +184,7 @@ export default function App(){
   return()=>{active=false;};
  },[]);
  const [now,setNow]=useState(new Date());
- useEffect(()=>{const t=window.setInterval(()=>setNow(new Date()),30000);return()=>window.clearInterval(t);},[]);
+ useEffect(()=>{const t=window.setInterval(()=>setNow(new Date()),data.settings.showSeconds?1000:30000);return()=>window.clearInterval(t);},[data.settings.showSeconds]);
  const recordsMap=useMemo(()=>new Map(data.records.map(r=>[r.date,r])),[data.records]);
  const branchOf=(branchId?:string)=>data.branches.find(b=>b.id===branchId);
  const coworkerNames=(ids?:string[])=>data.coworkers.filter(person=>(ids||[]).includes(person.id)).map(person=>person.name);
@@ -205,13 +209,13 @@ export default function App(){
   // Dates without a saved entry go straight to the shift-entry panel.
   const b=data.branches[0],s=b?.shifts[0];
   const isRegularOff=data.settings.offWeekdays.includes(new Date(date+"T12:00:00").getDay());
-  setDraft({date,type:isRegularOff?"off":"work",branchId:b?.id,shiftId:s?.id,startTime:s?.startTime||"",endTime:s?.endTime||"",extraMinutes:0,standardHours:b?.standardHours||0,note:"",updatedAt:new Date().toISOString()});
+  setDraft({date,type:isRegularOff?"off":"work",branchId:b?.id,shiftId:s?.id,startTime:s?.startTime||"",endTime:s?.endTime||"",extraMinutes:0,standardHours:b?.standardHours||0,coworkerOffIds:[],note:"",updatedAt:new Date().toISOString()});
   setEditing(true);
  };
  const editDay=(date:string)=>{
   const record=recordsMap.get(date);
   if(!record)return;
-  setDraft({...record,otherShiftCoworkers:(record.otherShiftCoworkers||[]).map(person=>({...person})),additionalShifts:record.additionalShifts?.map(shift=>({...shift}))});
+  setDraft({...record,coworkerOffIds:[...(record.coworkerOffIds||[])],otherShiftCoworkers:(record.otherShiftCoworkers||[]).map(person=>({...person})),additionalShifts:record.additionalShifts?.map(shift=>({...shift}))});
   setEditing(true);
  };
  const changeBranch=(branchId:string)=>{
@@ -247,7 +251,7 @@ export default function App(){
   if(!draft)return;
   if(draft.type==="work"&&(!draft.branchId||!draft.shiftId||!draft.startTime||!draft.endTime)){setNotice("Select a branch and shift, then set its start and end times in Configure.");return;}
   if(draft.type==="work"&&(draft.additionalShifts||[]).some(s=>!s.branchId||!s.shiftId||!s.startTime||!s.endTime)){setNotice("Complete the branch, shift, start and end times for every additional shift.");return;}
-  setData(p=>({...p,records:[...p.records.filter(r=>r.date!==draft.date),{...draft,coworkerIds:draft.coworkerIds||[],otherShiftCoworkers:(draft.otherShiftCoworkers||[]).filter(person=>person.coworkerId).map(person=>({...person})),additionalShifts:(draft.additionalShifts||[]).map(shift=>({...shift,coworkerIds:shift.coworkerIds||[]})),updatedAt:new Date().toISOString()}].sort((a,b)=>a.date.localeCompare(b.date))}));
+  setData(p=>({...p,records:[...p.records.filter(r=>r.date!==draft.date),{...draft,coworkerIds:draft.coworkerIds||[],coworkerOffIds:(draft.coworkerOffIds||[]).filter(id=>data.coworkers.some(person=>person.id===id)),otherShiftCoworkers:(draft.otherShiftCoworkers||[]).filter(person=>person.coworkerId).map(person=>({...person})),additionalShifts:(draft.additionalShifts||[]).map(shift=>({...shift,coworkerIds:shift.coworkerIds||[]})),updatedAt:new Date().toISOString()}].sort((a,b)=>a.date.localeCompare(b.date))}));
   setEditing(false);setSelectedDate(draft.date);setNotice("Day record saved.");
  };
  const deleteDay=()=>{
@@ -271,8 +275,8 @@ export default function App(){
   setCoworkerNameDraft("");setNotice("Coworker saved on this device.");
  };
  const removeCoworker=(coworkerId:string)=>{
-  setData(p=>({...p,coworkers:p.coworkers.filter(person=>person.id!==coworkerId),records:p.records.map(record=>({...record,coworkerIds:(record.coworkerIds||[]).filter(id=>id!==coworkerId),otherShiftCoworkers:(record.otherShiftCoworkers||[]).filter(person=>person.coworkerId!==coworkerId),otherShiftCoworkerIds:(record.otherShiftCoworkerIds||[]).filter(id=>id!==coworkerId),additionalShifts:(record.additionalShifts||[]).map(shift=>({...shift,coworkerIds:(shift.coworkerIds||[]).filter(id=>id!==coworkerId)}))}))}));
-  setDraft(p=>p?({...p,coworkerIds:(p.coworkerIds||[]).filter(id=>id!==coworkerId),otherShiftCoworkers:(p.otherShiftCoworkers||[]).filter(person=>person.coworkerId!==coworkerId),otherShiftCoworkerIds:(p.otherShiftCoworkerIds||[]).filter(id=>id!==coworkerId),additionalShifts:(p.additionalShifts||[]).map(shift=>({...shift,coworkerIds:(shift.coworkerIds||[]).filter(id=>id!==coworkerId)}))}):p);
+  setData(p=>({...p,coworkers:p.coworkers.filter(person=>person.id!==coworkerId),records:p.records.map(record=>({...record,coworkerIds:(record.coworkerIds||[]).filter(id=>id!==coworkerId),coworkerOffIds:(record.coworkerOffIds||[]).filter(id=>id!==coworkerId),otherShiftCoworkers:(record.otherShiftCoworkers||[]).filter(person=>person.coworkerId!==coworkerId),otherShiftCoworkerIds:(record.otherShiftCoworkerIds||[]).filter(id=>id!==coworkerId),additionalShifts:(record.additionalShifts||[]).map(shift=>({...shift,coworkerIds:(shift.coworkerIds||[]).filter(id=>id!==coworkerId)}))}))}));
+  setDraft(p=>p?({...p,coworkerIds:(p.coworkerIds||[]).filter(id=>id!==coworkerId),coworkerOffIds:(p.coworkerOffIds||[]).filter(id=>id!==coworkerId),otherShiftCoworkers:(p.otherShiftCoworkers||[]).filter(person=>person.coworkerId!==coworkerId),otherShiftCoworkerIds:(p.otherShiftCoworkerIds||[]).filter(id=>id!==coworkerId),additionalShifts:(p.additionalShifts||[]).map(shift=>({...shift,coworkerIds:(shift.coworkerIds||[]).filter(id=>id!==coworkerId)}))}):p);
   setNotice("Coworker and their saved shift selections were removed.");
  };
 
@@ -337,6 +341,55 @@ export default function App(){
   ()=>reportDayRows.flatMap(day=>day.record?[day.record]:[]),
   [reportDayRows]
  );
+
+ const coworkerReportRows=useMemo(()=>{
+  const inRange=data.records.filter(record=>record.date>=reportStartDate&&record.date<=reportEndDate);
+  return data.coworkers.map(coworker=>{
+   type MutableDay={shifts:Set<string>;withMe:boolean;otherShift:boolean;off:boolean;worked:boolean};
+   const byDate=new Map<string,MutableDay>();
+   const getDay=(date:string)=>{
+    let day=byDate.get(date);
+    if(!day){day={shifts:new Set<string>(),withMe:false,otherShift:false,off:false,worked:false};byDate.set(date,day);}
+    return day;
+   };
+   const addWork=(date:string,shiftLabel:string,source:"withMe"|"otherShift")=>{
+    const day=getDay(date);day.worked=true;day.shifts.add(shiftLabel);
+    if(source==="withMe")day.withMe=true;else day.otherShift=true;
+   };
+   for(const record of inRange){
+    if(record.type==="work"){
+     for(const entry of shiftEntries(record)){
+      if(!(entry.coworkerIds||[]).includes(coworker.id))continue;
+      const branch=data.branches.find(item=>item.id===entry.branchId);
+      const shift=branch?.shifts.find(item=>item.id===entry.shiftId);
+      addWork(record.date,[branch?.name,shift?.name||"Shift"].filter(Boolean).join(" · "),"withMe");
+     }
+    }
+    for(const assignment of record.otherShiftCoworkers||[]){
+     if(assignment.coworkerId===coworker.id)addWork(record.date,assignment.shiftName||"Other shift","otherShift");
+    }
+    if((record.coworkerOffIds||[]).includes(coworker.id))getDay(record.date).off=true;
+   }
+   const history=Array.from(byDate.entries()).map(([date,day])=>({
+    date,status:day.worked?"Work" as const:"Off" as const,
+    shifts:Array.from(day.shifts).sort((a,b)=>a.localeCompare(b)),
+    withMe:day.worked&&day.withMe,otherShift:day.worked&&day.otherShift
+   })).sort((a,b)=>b.date.localeCompare(a.date));
+   return {coworker:{id:coworker.id,name:coworker.name},history,
+    workedDays:history.filter(day=>day.status==="Work").length,
+    offDays:history.filter(day=>day.status==="Off").length,
+    shiftCount:history.reduce((total,day)=>total+day.shifts.length,0),
+    withMeDays:history.filter(day=>day.withMe).length,
+    otherShiftDays:history.filter(day=>day.otherShift).length
+   } satisfies CoworkerReportRow;
+  }).sort((a,b)=>a.coworker.name.localeCompare(b.coworker.name));
+ },[data.coworkers,data.records,data.branches,reportStartDate,reportEndDate]);
+ const visibleTeamRows=selectedTeamCoworkerId==="all"?coworkerReportRows:coworkerReportRows.filter(row=>row.coworker.id===selectedTeamCoworkerId);
+ const selectedTeamRow=selectedTeamCoworkerId==="all"?null:visibleTeamRows[0]||null;
+ const teamWorkDayTotal=visibleTeamRows.reduce((total,row)=>total+row.workedDays,0);
+ const teamOffDayTotal=visibleTeamRows.reduce((total,row)=>total+row.offDays,0);
+ const teamShiftTotal=visibleTeamRows.reduce((total,row)=>total+row.shiftCount,0);
+
  type ExportRow = {
   Date:string; Day:string; "User Name":string; Status:string; Branch:string; Shift:string;
   Start:string; End:string; "Shift Hours":number|string; "Overlap Deducted":number|string; "Extra Hours":number|string;
@@ -612,6 +665,53 @@ export default function App(){
   }
  };
  
+
+ const teamReportExportRows=visibleTeamRows.flatMap(row=>row.history.map(day=>({
+  Name:row.coworker.name,Date:dateLabel(day.date,{day:"2-digit",month:"2-digit",year:"numeric"}),
+  Status:day.status,Shifts:day.shifts.join(", "),
+  "Recorded with":day.status==="Off"?"Marked off":day.withMe&&day.otherShift?"Both":day.withMe?"With me":"Other shift"
+ })));
+ const exportTeamExcel=async()=>{
+  await showExportLoading("Preparing team Excel report");
+  try{
+   const summary=visibleTeamRows.map(row=>({Coworker:row.coworker.name,"Work days":row.workedDays,"Off days":row.offDays,"With me days":row.withMeDays,"Other shift days":row.otherShiftDays,"Shift assignments":row.shiftCount}));
+   const wb=XLSX.utils.book_new();
+   const summarySheet=XLSX.utils.aoa_to_sheet([["SHIFTLOG — TEAM ATTENDANCE REPORT"],["Period",dateLabel(reportStartDate)+" — "+dateLabel(reportEndDate)],["Scope",selectedTeamCoworkerId==="all"?"All coworkers":visibleTeamRows[0]?.coworker.name||"Selected coworker"],["Note","Day and shift counts only; individual working hours are not tracked."],[],["Coworker","Work days","Off days","With me days","Other shift days","Shift assignments"],...summary.map(row=>[row.Coworker,row["Work days"],row["Off days"],row["With me days"],row["Other shift days"],row["Shift assignments"]])]);
+   summarySheet["!cols"]=[{wch:26},{wch:14},{wch:14},{wch:16},{wch:18},{wch:20}];
+   XLSX.utils.book_append_sheet(wb,summarySheet,"Team Summary");
+   const detailSheet=XLSX.utils.aoa_to_sheet([["COWORKER DAY-BY-DAY LOG"],["Period",dateLabel(reportStartDate)+" — "+dateLabel(reportEndDate)],[],["Coworker","Date","Status","Shift","Recorded with"]]);
+   if(teamReportExportRows.length)XLSX.utils.sheet_add_json(detailSheet,teamReportExportRows,{origin:"A5",skipHeader:true});
+   detailSheet["!cols"]=[{wch:25},{wch:15},{wch:12},{wch:32},{wch:17}];
+   XLSX.utils.book_append_sheet(wb,detailSheet,"Daily Team Log");
+   const scope=selectedTeamCoworkerId==="all"?"all-coworkers":(visibleTeamRows[0]?.coworker.name||"coworker").trim().replace(/[^a-z0-9-]+/gi,"-").toLowerCase();
+   const filename="ShiftLog-team-"+scope+"-"+reportStartDate+"-to-"+reportEndDate+".xlsx";
+   if(Capacitor.isNativePlatform()){
+    const base64=XLSX.write(wb,{bookType:"xlsx",type:"base64"});
+    const saved=await saveGeneratedFile(filename,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",base64);
+    showExportSuccess("Team Excel saved",saved.fileName,"Saved in Downloads / ShiftLog.");
+   }else{XLSX.writeFile(wb,filename);showExportSuccess("Team Excel download started",filename,"Your browser has started the download.");}
+  }catch(error){const message=error instanceof Error?error.message:"Could not export the team report.";showExportError("Team Excel export failed",message);}
+ };
+ const exportTeamPdf=async()=>{
+  await showExportLoading("Preparing team PDF report");
+  try{
+   const doc=new jsPDF({orientation:"landscape",format:"a4"});
+   const scope=selectedTeamCoworkerId==="all"?"All coworkers":visibleTeamRows[0]?.coworker.name||"Selected coworker";
+   doc.setFont("helvetica","bold");doc.setFontSize(18);doc.text("SHIFTLOG — TEAM ATTENDANCE REPORT",12,15);
+   doc.setFont("helvetica","normal");doc.setFontSize(9);doc.text("Scope: "+scope,12,22);doc.text("Period: "+dateLabel(reportStartDate)+" — "+dateLabel(reportEndDate),12,28);doc.text("Day and shift counts only; individual working hours are not tracked.",12,34);
+   autoTable(doc,{startY:40,head:[["COWORKER","WORK DAYS","OFF DAYS","WITH ME","OTHER SHIFT","SHIFTS"]],body:visibleTeamRows.map(row=>[row.coworker.name,row.workedDays,row.offDays,row.withMeDays,row.otherShiftDays,row.shiftCount]),theme:"grid",styles:{fontSize:8,cellPadding:2.4},headStyles:{fillColor:[33,105,145],textColor:255},margin:{left:12,right:12}});
+   const y=(doc as jsPDF&{lastAutoTable?:{finalY:number}}).lastAutoTable?.finalY||45;
+   if(teamReportExportRows.length)autoTable(doc,{startY:y+7,head:[["COWORKER","DATE","STATUS","SHIFT","RECORDED WITH"]],body:teamReportExportRows.map(row=>[row.Name,row.Date,row.Status,row.Shifts||"—",row["Recorded with"]]),theme:"grid",styles:{fontSize:7.5,cellPadding:2,overflow:"linebreak"},headStyles:{fillColor:[38,116,96],textColor:255},margin:{left:12,right:12}});
+   const filename="ShiftLog-team-"+(selectedTeamCoworkerId==="all"?"all-coworkers":"selected-coworker")+"-"+reportStartDate+"-to-"+reportEndDate+".pdf";
+   if(Capacitor.isNativePlatform()){
+    const dataUri=doc.output("datauristring"),base64=dataUri.slice(dataUri.indexOf(",")+1);
+    if(!base64)throw new Error("The team PDF could not be encoded.");
+    const saved=await saveGeneratedFile(filename,"application/pdf",base64);
+    showExportSuccess("Team PDF saved",saved.fileName,"Saved in Downloads / ShiftLog.");
+   }else{doc.save(filename);showExportSuccess("Team PDF download started",filename,"Your browser has started the download.");}
+  }catch(error){const message=error instanceof Error?error.message:"Could not export the team report.";showExportError("Team PDF export failed",message);}
+ };
+
  const cells=useMemo(()=>{
   const first=monthFirst(month),offset=(first.getDay()-(data.settings.weekStartsOn==="sunday"?0:1)+7)%7,count=new Date(month.getFullYear(),month.getMonth()+1,0).getDate();
   return [...Array(offset).fill(null),...Array.from({length:count},(_,i)=>i+1)];
@@ -631,7 +731,7 @@ export default function App(){
 
  return <main className="app-shell">
   <div className="statusbar-guard" aria-hidden="true"/>
-  <header className="topbar"><div className="brand"><div className="brand-icon"><img src="./icon.svg" alt="" /></div><div className="brand-copy"><strong>ShiftLog</strong><span className="brand-subtitle">WORK TIME TRACKER{data.settings.userName.trim()?` · ${data.settings.userName}`:""}</span></div></div><div className="top-date"><b>{now.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:data.settings.timeFormat==="12"})}</b><span>{now.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</span></div></header>
+  <header className="topbar"><div className="brand"><div className="brand-icon"><img src="./icon.svg" alt="" /></div><div className="brand-copy"><strong>ShiftLog</strong><span className="brand-subtitle">WORK TIME TRACKER{data.settings.userName.trim()?` · ${data.settings.userName}`:""}</span></div></div><div className="top-date"><b>{now.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",second:data.settings.showSeconds?"2-digit":undefined,hour12:data.settings.timeFormat==="12"})}</b><span>{now.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</span></div></header>
   {notice&&<div className="notice" role="status"><span>{notice}</span><button onClick={()=>setNotice("")} aria-label="Dismiss"><X size={16}/></button></div>}
   {exportFeedback&&<div className={`export-feedback ${exportFeedback.status}`} role="status" aria-live="polite">
    <div className={`export-feedback-art ${exportFeedback.status}`} aria-hidden="true">
@@ -652,7 +752,7 @@ export default function App(){
   <section className="page-content page-enter" key={page}>
   {page==="calendar"&&<section>
    <div className="section-heading"><div><p className="eyebrow">YOUR SCHEDULE</p><h1>Calendar</h1><p className="muted">Select a date to add or edit a work record.</p></div><button className="icon-btn" onClick={()=>openDay(today())} aria-label="Add today's record"><Plus/></button></div>
-   <div className="clock-card"><div><span className="eyebrow">LOCAL TIME</span><div className="live-time">{now.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:data.settings.timeFormat==="12"})}</div><span className="muted">{now.toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"})}</span></div><div className="clock-art"><AlarmClock size={48}/></div></div>
+   <div className="clock-card"><div><span className="eyebrow">LOCAL TIME</span><div className="live-time">{now.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",second:data.settings.showSeconds?"2-digit":undefined,hour12:data.settings.timeFormat==="12"})}</div><span className="muted">{now.toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"})}</span></div><div className="clock-art"><AlarmClock size={48}/></div></div>
    <div className="calendar-card"><div className="month-heading"><button className="icon-btn small" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}><ChevronLeft/></button><h2>{month.toLocaleDateString("en-GB",{month:"long",year:"numeric"})}</h2><button className="icon-btn small" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}><ChevronRight/></button></div>
     <div className="calendar-grid weekdays">{calendarWeekdays.map(w=><span key={w}>{w}</span>)}</div><div className="calendar-grid">{cells.map((day,i)=>{if(!day)return <div key={"empty"+i} className="calendar-empty"/>;const date=month.getFullYear()+"-"+String(month.getMonth()+1).padStart(2,"0")+"-"+String(day).padStart(2,"0");const r=recordsMap.get(date);const regularOff=!r&&data.settings.offWeekdays.includes(new Date(date+"T12:00:00").getDay());const branchIds=r?.type==="work"?Array.from(new Set(shiftEntries(r).map(s=>s.branchId).filter(Boolean))):[];const branchLabels=branchIds.map(id=>data.branches.find(b=>b.id===id)?.name||"").filter(Boolean);return <button key={date} className={"day-cell "+(r?.type||(regularOff?"off":""))+" "+(selectedDate===date?"selected ":"")+(date===today()?"today":"")} onClick={()=>openDay(date)} title={branchLabels.length?branchLabels.join(" · "):undefined} aria-label={date+(branchLabels.length?", branches: "+branchLabels.join(", "):"")}><span className="day-number">{day}</span>{branchIds.length>0?<span className="branch-dots">{branchIds.slice(0,4).map(id=><i key={id} style={{backgroundColor:branchHue(id)}}/>)}{branchIds.length>4&&<small>+{branchIds.length-4}</small>}</span>:(r||regularOff)&&<i className="day-status-dot"/>}</button>;})}</div>
     <div className="legend"><span><i className="dot work-dot"/>Work</span><span><i className="dot off-dot"/>Off</span><span><i className="dot holiday-dot"/>Holiday</span><span><i className="dot empty-dot"/>No entry</span></div>
@@ -664,7 +764,8 @@ export default function App(){
   </section>}
 
   {page==="reports"&&<section>
-   <div className="section-heading"><div><p className="eyebrow">YOUR WORK ANALYTICS</p><h1>Reports</h1><p className="muted">Choose a date range to view and export every day in that period.</p></div><button className="icon-btn" onClick={()=>setExportOpen(true)} aria-label="Export report" disabled={!validReportRange}><Download/></button></div>
+   <div className="section-heading"><div><p className="eyebrow">YOUR WORK ANALYTICS</p><h1>Reports</h1><p className="muted">Choose a date range to view and export every day in that period.</p></div><button className="icon-btn" onClick={()=>reportMode==="personal"?setExportOpen(true):void exportTeamExcel()} aria-label={reportMode==="personal"?"Export personal report":"Export team report"} disabled={!validReportRange||(reportMode==="team"&&!visibleTeamRows.length)}><Download/></button></div>
+   <div className="report-mode-tabs" role="tablist" aria-label="Report type"><button type="button" role="tab" aria-selected={reportMode==="personal"} className={reportMode==="personal"?"active":""} onClick={()=>setReportMode("personal")}><UserRound size={15}/>My Report</button><button type="button" role="tab" aria-selected={reportMode==="team"} className={reportMode==="team"?"active":""} onClick={()=>setReportMode("team")}><Users size={15}/>Team Reports</button></div>
    <div className="report-range-card">
     <div className="report-range-fields">
      <label className="field-label">From date<input type="date" value={reportStartDate} onChange={e=>setReportStartDate(e.target.value)}/></label>
@@ -672,11 +773,37 @@ export default function App(){
     </div>
     {validReportRange?<p className="muted range-caption">Showing {dateLabel(reportStartDate)} – {dateLabel(reportEndDate)} · {reportDayRows.length} calendar days</p>:<p className="range-error">Please choose a valid date range. The start date must be before or equal to the end date.</p>}
    </div>
+   {reportMode==="personal"&&<>
    <div className="stats-grid"><Stat icon={<CalendarDays/>} label="Work days" value={String(workDays(reportRecords))} accent="green"/><Stat icon={<CalendarDays/>} label="Off days" value={String(reportDayRows.filter(day=>day.record?.type==="off").length)} accent="pink"/><Stat icon={<CalendarDays/>} label="Holidays" value={String(reportDayRows.filter(day=>day.record?.type==="holiday").length)} accent="purple"/><Stat icon={<CalendarDays/>} label="No entries" value={String(reportDayRows.filter(day=>!day.record).length)} accent="blue"/><Stat icon={<Clock3/>} label="Total hours" value={hoursLabel(sumMinutes(reportRecords))} accent="purple"/><Stat icon={<Activity/>} label="Overtime" value={hoursLabel(sumOvertime(reportRecords))} accent="blue"/></div>
    <div className="chart-card"><div className="card-heading"><div><h3>Working hours</h3><span className="muted">All recorded work days in this date range</span></div><Activity className="subtle-icon"/></div>{dailyChart.length?<div className="chart-wrap"><ResponsiveContainer width="100%" height={220}><BarChart data={dailyChart}><CartesianGrid strokeDasharray="3 3" stroke="#262a37"/><XAxis dataKey="day" stroke="#85899a" tick={{fontSize:11}}/><YAxis stroke="#85899a" tick={{fontSize:11}}/><Tooltip contentStyle={{background:"#171a25",border:"1px solid #34394b",borderRadius:12,color:"#fff"}}/><Bar dataKey="hours" name="Hours" fill="#8b5cf6" radius={[6,6,0,0]}/></BarChart></ResponsiveContainer></div>:<div className="empty-state compact">No working-hour data for this period.</div>}</div>
    <div className="chart-card"><div className="card-heading"><div><h3>Hours by branch</h3><span className="muted">Compare recorded branches in this date range</span></div><Store className="subtle-icon"/></div>{branchHours.some(b=>b.hours>0)?<div className="chart-wrap"><ResponsiveContainer width="100%" height={190}><PieChart><Pie data={branchHours.filter(b=>b.hours>0)} dataKey="hours" nameKey="name" cx="50%" cy="50%" innerRadius={52} outerRadius={78} paddingAngle={4}>{branchHours.filter(b=>b.hours>0).map((b,i)=><Cell key={b.name} fill={["#8b5cf6","#35c995","#e85b9f","#4b9de8"][i%4]}/>)}</Pie><Tooltip contentStyle={{background:"#171a25",border:"1px solid #34394b",borderRadius:12,color:"#fff"}}/></PieChart></ResponsiveContainer><div className="branch-legend">{branchHours.map((b,i)=><span key={b.name}><i style={{background:["#8b5cf6","#35c995","#e85b9f","#4b9de8"][i%4]}}/>{b.name}<b>{b.hours.toFixed(1)}h</b></span>)}</div></div>:<div className="empty-state compact">No branch hours in this period.</div>}</div>
    <div className="chart-card"><div className="card-heading"><div><h3>Full time report</h3><span className="muted">All {reportDayRows.length} dates · including off days, holidays and no-entry dates</span></div><FileText className="subtle-icon"/></div>{reportTableRows.length?<div className="table-wrap"><table><thead><tr><th>Date</th><th>Status</th><th>Branch</th><th>Shift</th><th>Start</th><th>End</th><th>Shift hours</th><th>Overlap</th><th>Extra</th><th>Daily total</th><th>Overtime</th><th>Notes</th></tr></thead><tbody>{reportTableRows.map(({date,record:r,shift:s,index})=><tr key={date+"-"+index}><td>{dateLabel(date,{day:"numeric",month:"short",year:"numeric"})}{s&&shiftEntries(r!).length>1&&<small>Shift {index+1}</small>}</td><td>{r?.type==="work"?"Work":r?.type==="off"?"Off":r?.type==="holiday"?"Holiday":"No Entry"}</td><td>{s?branchOf(s.branchId)?.name||"—":"—"}</td><td>{s?branchOf(s.branchId)?.shifts.find(x=>x.id===s.shiftId)?.name||"—":"—"}</td><td>{s?formatTime(s.startTime,data.settings.timeFormat):"—"}</td><td>{s?formatTime(s.endTime,data.settings.timeFormat):"—"}</td><td>{s?hoursLabel(durationMinutes(s.startTime,s.endTime)):"—"}</td><td>{r?.type==="work"&&index===0&&overlappingShiftMinutes(shiftEntries(r))>0?hoursLabel(overlappingShiftMinutes(shiftEntries(r))):"—"}</td><td>{r?.type==="work"&&index===0?hoursLabel(r.extraMinutes):"—"}</td><td>{r?.type==="work"&&index===0?hoursLabel(minutes(r)):"—"}</td><td>{r?.type==="work"&&index===0?hoursLabel(overtime(r)):"—"}</td><td>{r?.note||"—"}</td></tr>)}</tbody></table></div>:<div className="empty-state compact">Choose a valid date range to see the report.</div>}</div>
    <div className="export-actions"><button className="btn btn-excel" disabled={!validReportRange} onClick={()=>setExportOpen(true)}><FileSpreadsheet size={17}/>Export Excel</button><button className="btn btn-pdf" disabled={!validReportRange} onClick={()=>setExportOpen(true)}><FileText size={17}/>Export PDF</button></div>
+   </>}
+
+
+   {reportMode==="team"&&<section className="team-report-view">
+    <div className="team-report-intro"><div><span className="eyebrow">COWORKER ATTENDANCE</span><h2>{selectedTeamRow?selectedTeamRow.coworker.name:"All coworkers"}</h2><p className="muted">Recorded work and explicitly marked off days in the selected period.</p></div><Users className="heading-icon"/></div>
+    <SelectField label="Choose report" value={selectedTeamCoworkerId} options={[{value:"all",label:"All coworkers"},...coworkerReportRows.map(row=>({value:row.coworker.id,label:row.coworker.name}))]} onChange={setSelectedTeamCoworkerId}/>
+    {visibleTeamRows.length>0?<>
+     <div className="stats-grid team-stats-grid">
+      <Stat icon={<Users/>} label="People in view" value={String(visibleTeamRows.length)} accent="blue"/>
+      <Stat icon={<CalendarDays/>} label="Work-day records" value={String(teamWorkDayTotal)} accent="green"/>
+      <Stat icon={<CalendarDays/>} label="Off-day records" value={String(teamOffDayTotal)} accent="pink"/>
+      <Stat icon={<Clock3/>} label="Shift assignments" value={String(teamShiftTotal)} accent="purple"/>
+     </div>
+     <p className="team-report-note">These are day and shift counts, not individual working hours. Work days are counted from assigned shifts; off days are counted only when marked in the calendar. Unmarked dates are not assumed to be days off.</p>
+     {selectedTeamRow?<div className="chart-card team-person-detail">
+      <div className="team-person-detail-heading"><div><h3>{selectedTeamRow.coworker.name}</h3><span className="muted">{selectedTeamRow.workedDays} work days · {selectedTeamRow.offDays} off days</span></div><button type="button" className="text-button" onClick={()=>setSelectedTeamCoworkerId("all")}><Users size={14}/>All coworkers</button></div>
+      <div className="table-wrap team-history-table"><table><thead><tr><th>Date</th><th>Status</th><th>Shift</th><th>Recorded with</th></tr></thead><tbody>{selectedTeamRow.history.map(day=><tr key={day.date}><td>{dateLabel(day.date,{day:"numeric",month:"short",year:"numeric"})}</td><td><span className={day.status==="Work"?"team-status work":"team-status off"}>{day.status}</span></td><td>{day.shifts.length?day.shifts.join(", "):"—"}</td><td>{day.status==="Off"?"Marked off":day.withMe&&day.otherShift?"Both":day.withMe?"With me":"Other shift"}</td></tr>)}</tbody></table></div>
+      {selectedTeamRow.history.length===0&&<div className="empty-state compact">No coworker entries for this person in the selected date range.</div>}
+     </div>:<div className="chart-card">
+      <div className="card-heading"><div><h3>Team summary</h3><span className="muted">Select a person to open their day-by-day report.</span></div><Users className="subtle-icon"/></div>
+      <div className="table-wrap team-summary-table"><table><thead><tr><th>Coworker</th><th>With me</th><th>Other shift</th><th>Work days</th><th>Off days</th><th>Shifts</th><th></th></tr></thead><tbody>{visibleTeamRows.map(row=><tr key={row.coworker.id}><td><b className="team-person-name">{row.coworker.name}</b></td><td>{row.withMeDays}</td><td>{row.otherShiftDays}</td><td>{row.workedDays}</td><td>{row.offDays}</td><td>{row.shiftCount}</td><td><button type="button" className="text-button" onClick={()=>setSelectedTeamCoworkerId(row.coworker.id)}>View</button></td></tr>)}</tbody></table></div>
+     </div>}
+     <div className="export-actions"><button className="btn btn-excel" disabled={!validReportRange} onClick={()=>void exportTeamExcel()}><FileSpreadsheet size={17}/>Export team Excel</button><button className="btn btn-pdf" disabled={!validReportRange} onClick={()=>void exportTeamPdf()}><FileText size={17}/>Export team PDF</button></div>
+    </>:<div className="chart-card"><div className="empty-state"><Users size={26}/><p>{data.coworkers.length?"No team entries in this date range yet.":"Add coworker names in Settings first."}</p></div></div>}
+   </section>}
   </section>}
 
   {page==="profile"&&<section className="profile-page">
@@ -692,12 +819,12 @@ export default function App(){
 
   {page==="configure"&&<section>
    <div className="section-heading"><div><p className="eyebrow">APP SETTINGS</p><h1>Settings</h1><p className="muted">Set up branches, shifts and calendar preferences.</p></div><Settings2 className="heading-icon"/></div>
-   <div className="settings-card"><div className="card-heading"><div><h3>Time format</h3><span className="muted">Calendar and on-screen display</span></div><Clock3 className="subtle-icon"/></div><div className="radio-row"><button className={data.settings.timeFormat==="12"?"choice active":"choice"} onClick={()=>setData(p=>({...p,settings:{...p.settings,timeFormat:"12"}}))}>12-hour<small>07:00 AM</small></button><button className={data.settings.timeFormat==="24"?"choice active":"choice"} onClick={()=>setData(p=>({...p,settings:{...p.settings,timeFormat:"24"}}))}>24-hour<small>07:00</small></button></div><SelectField label="Week starts on" value={data.settings.weekStartsOn} options={[{value:"monday",label:"Monday"},{value:"sunday",label:"Sunday"}]} onChange={value=>setData(p=>({...p,settings:{...p.settings,weekStartsOn:value as "monday"|"sunday"}}))}/></div>
+   <div className="settings-card"><div className="card-heading"><div><h3>Time format</h3><span className="muted">Calendar and on-screen display</span></div><Clock3 className="subtle-icon"/></div><div className="radio-row"><button className={data.settings.timeFormat==="12"?"choice active":"choice"} onClick={()=>setData(p=>({...p,settings:{...p.settings,timeFormat:"12"}}))}>12-hour<small>07:00 AM</small></button><button className={data.settings.timeFormat==="24"?"choice active":"choice"} onClick={()=>setData(p=>({...p,settings:{...p.settings,timeFormat:"24"}}))}>24-hour<small>07:00</small></button></div><div className="setting-toggle-row"><div><b>Show seconds</b><small>Display live seconds on the Local Time clock.</small></div><button type="button" role="switch" aria-checked={data.settings.showSeconds} className={data.settings.showSeconds?"setting-switch active":"setting-switch"} onClick={()=>setData(p=>({...p,settings:{...p.settings,showSeconds:!p.settings.showSeconds}}))}><span/></button></div><SelectField label="Week starts on" value={data.settings.weekStartsOn} options={[{value:"monday",label:"Monday"},{value:"sunday",label:"Sunday"}]} onChange={value=>setData(p=>({...p,settings:{...p.settings,weekStartsOn:value as "monday"|"sunday"}}))}/></div>
    <div className="settings-card"><div className="card-heading"><div><h3>Regular off days</h3><span className="muted">Select your recurring weekly days off.</span></div><CalendarDays className="subtle-icon"/></div><div className="offdays-grid">{[{label:"Sun",value:0},{label:"Mon",value:1},{label:"Tue",value:2},{label:"Wed",value:3},{label:"Thu",value:4},{label:"Fri",value:5},{label:"Sat",value:6}].map(d=><button key={d.value} className={data.settings.offWeekdays.includes(d.value)?"weekday-choice active":"weekday-choice"} onClick={()=>setData(p=>({...p,settings:{...p.settings,offWeekdays:p.settings.offWeekdays.includes(d.value)?p.settings.offWeekdays.filter(x=>x!==d.value):[...p.settings.offWeekdays,d.value].sort()}}))}>{d.label}</button>)}</div></div>
    <div className="settings-card coworker-settings-card"><div className="card-heading"><div><h3>Coworkers</h3><span className="muted">Save people here, then select them for each shift.</span></div><Users className="subtle-icon"/></div>
     <div className="coworker-add-row"><input type="text" value={coworkerNameDraft} maxLength={60} placeholder="Coworker name" onChange={e=>setCoworkerNameDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")addCoworker();}}/><button className="btn btn-primary" onClick={addCoworker} disabled={!coworkerNameDraft.trim()}><Plus size={15}/>Add</button></div>
     {data.coworkers.length>0?<div className="coworker-list">{data.coworkers.map(person=><div className="coworker-list-item" key={person.id}><span><Users size={15}/>{person.name}</span><button className="icon-btn small danger" onClick={()=>removeCoworker(person.id)} aria-label={"Remove "+person.name}><Trash2 size={15}/></button></div>)}</div>:<p className="muted coworker-empty">No coworkers saved yet.</p>}
-    <p className="helper"><ShieldCheck size={15}/> Coworker details are included in JSON backups, but never in PDF or Excel reports.</p>
+    <p className="helper"><ShieldCheck size={15}/> Coworker records are included in JSON backups and shown in separate Team Reports. Personal reports remain private to your own work.</p>
    </div>
    <div className="section-subheading"><div><h2>Branches & shifts</h2><p className="muted">Each branch has its own standard hours and shift times.</p></div><button className="btn btn-primary" onClick={()=>setBranchDraft({id:newId(),name:"",standardHours:8,shifts:[{id:newId(),name:"1st",startTime:"",endTime:""},{id:newId(),name:"Middle",startTime:"",endTime:""},{id:newId(),name:"2nd",startTime:"",endTime:""}]})}><Plus size={16}/>Add branch</button></div>
    {data.branches.map(b=><div className="branch-card" key={b.id}><div className="branch-top"><div className="branch-icon"><Store/></div><div className="branch-info"><h3>{b.name}</h3><span>{b.standardHours} standard hours · {b.shifts.length} shift templates</span></div><button className="icon-btn small" onClick={()=>setBranchDraft({...b,shifts:b.shifts.map(s=>({...s}))})}><Pencil size={17}/></button><button className="icon-btn small danger" onClick={()=>removeBranch(b.id)}><Trash2 size={17}/></button></div><div className="shift-list">{b.shifts.map(s=><span key={s.id}>{s.name}<small>{s.startTime&&s.endTime?formatTime(s.startTime,data.settings.timeFormat)+" – "+formatTime(s.endTime,data.settings.timeFormat):"Set times"}</small></span>)}</div></div>)}
@@ -741,7 +868,7 @@ export default function App(){
      <SelectField label="Shift" value={draft.shiftId||""} placeholder="Choose a shift" options={(branchOf(draft.branchId)?.shifts||[]).map(s=>({value:s.id,label:s.name,description:s.startTime+" – "+s.endTime}))} onChange={changeShift}/>
      <div className="form-grid"><label className="field-label">Start time<input type="time" value={draft.startTime||""} onChange={e=>setDraft({...draft,startTime:e.target.value})}/></label><label className="field-label">End time<input type="time" value={draft.endTime||""} onChange={e=>setDraft({...draft,endTime:e.target.value})}/></label></div>
      <div className="info-strip"><Clock3 size={16}/><span>Standard: <b>{draft.standardHours}h</b></span><span>Shift: <b>{hoursLabel(durationMinutes(draft.startTime,draft.endTime))}</b></span></div>
-     <CoworkerPicker coworkers={data.coworkers} selectedIds={draft.coworkerIds||[]} onChange={coworkerIds=>setDraft({...draft,coworkerIds})}/>
+     <CoworkerPicker coworkers={data.coworkers} selectedIds={draft.coworkerIds||[]} excludedIds={draft.coworkerOffIds||[]} onChange={coworkerIds=>setDraft({...draft,coworkerIds})}/>
     </div>
     {(draft.additionalShifts||[]).map((shift,index)=><div className="shift-segment-card extra-segment-card" key={index}>
      <div className="shift-editor-heading"><h3>Shift {index+2}</h3><button className="text-button danger-text" onClick={()=>removeAdditionalShift(index)}><Trash2 size={14}/>Remove shift</button></div>
@@ -749,7 +876,7 @@ export default function App(){
      <SelectField label="Shift" value={shift.shiftId} placeholder="Choose a shift" options={(branchOf(shift.branchId)?.shifts||[]).map(s=>({value:s.id,label:s.name,description:s.startTime+" – "+s.endTime}))} onChange={value=>changeAdditionalShift(index,value)}/>
      <div className="form-grid"><label className="field-label">Start time<input type="time" value={shift.startTime} onChange={e=>setDraft({...draft,additionalShifts:(draft.additionalShifts||[]).map((x,i)=>i===index?{...x,startTime:e.target.value}:x)})}/></label><label className="field-label">End time<input type="time" value={shift.endTime} onChange={e=>setDraft({...draft,additionalShifts:(draft.additionalShifts||[]).map((x,i)=>i===index?{...x,endTime:e.target.value}:x)})}/></label></div>
      <div className="info-strip"><Clock3 size={16}/><span>Standard: <b>{shift.standardHours}h</b></span><span>Shift: <b>{hoursLabel(durationMinutes(shift.startTime,shift.endTime))}</b></span></div>
-     <CoworkerPicker coworkers={data.coworkers} selectedIds={shift.coworkerIds||[]} onChange={coworkerIds=>setDraft(p=>p?{...p,additionalShifts:(p.additionalShifts||[]).map((item,i)=>i===index?{...item,coworkerIds}:item)}:p)}/>
+     <CoworkerPicker coworkers={data.coworkers} selectedIds={shift.coworkerIds||[]} excludedIds={draft.coworkerOffIds||[]} onChange={coworkerIds=>setDraft(p=>p?{...p,additionalShifts:(p.additionalShifts||[]).map((item,i)=>i===index?{...item,coworkerIds}:item)}:p)}/>
     </div>)}
     <button className="btn btn-secondary wide add-shift-button" onClick={addAnotherShift}><Plus size={16}/>{(draft.additionalShifts||[]).length===0?"Add second shift":"Add another shift"}</button>
     <SelectField label="Extra hours worked (additional to selected shifts)" value={String(draft.extraMinutes)} options={extraChoices.map(m=>({value:String(m),label:m===0?"No extra hours":hoursLabel(m)}))} onChange={value=>setDraft({...draft,extraMinutes:Number(value)})}/>
@@ -760,7 +887,7 @@ export default function App(){
      {(draft.otherShiftCoworkers||[]).map((person,index)=>{
       const ownIds=new Set(draft.type==="work"?[...(draft.coworkerIds||[]),...(draft.additionalShifts||[]).flatMap(shift=>shift.coworkerIds||[])]:[]);
       const usedIds=new Set((draft.otherShiftCoworkers||[]).filter((_,i)=>i!==index).map(item=>item.coworkerId).filter(Boolean));
-      const personOptions=data.coworkers.filter(item=>!ownIds.has(item.id)&&(!usedIds.has(item.id)||item.id===person.coworkerId)).map(item=>({value:item.id,label:item.name}));
+      const personOptions=data.coworkers.filter(item=>!ownIds.has(item.id)&&!(draft.coworkerOffIds||[]).includes(item.id)&&(!usedIds.has(item.id)||item.id===person.coworkerId)).map(item=>({value:item.id,label:item.name}));
       return <div className="other-shift-row" key={index}>
        <SelectField label="Name" value={person.coworkerId} placeholder="Choose name" options={personOptions} onChange={coworkerId=>updateOtherShiftCoworker(index,{coworkerId})}/>
        <SelectField label="Shift" value={person.shiftName} placeholder="Choose shift" options={otherShiftNames.map(name=>({value:name,label:name}))} onChange={shiftName=>updateOtherShiftCoworker(index,{shiftName})}/>
@@ -769,6 +896,11 @@ export default function App(){
      })}
      <button type="button" className="btn btn-secondary wide other-shift-add" onClick={addOtherShiftCoworker} disabled={!data.coworkers.length||!otherShiftNames.length}><Plus size={15}/>{(draft.otherShiftCoworkers||[]).length?"Add another person":"Select other shift people"}</button>
      {(!data.coworkers.length||!otherShiftNames.length)&&<small className="other-shift-hint">{!data.coworkers.length?"Add coworker names in Settings first.":"Add shift names in Settings first."}</small>}
+    </div>
+
+    <div className="coworker-off-card">
+     <div className="coworker-off-heading"><div><b>Coworkers off this day</b><small>Mark days off explicitly for accurate team reports.</small></div><CalendarDays size={17}/></div>
+     <CoworkerPicker coworkers={data.coworkers} selectedIds={draft.coworkerOffIds||[]} excludedIds={[...(draft.type==="work"?[...(draft.coworkerIds||[]),...(draft.additionalShifts||[]).flatMap(shift=>shift.coworkerIds||[])]:[]),...(draft.otherShiftCoworkers||[]).map(person=>person.coworkerId).filter(Boolean)]} onChange={coworkerOffIds=>setDraft(p=>p?{...p,coworkerOffIds}:p)} title="Select coworkers who are off"/>
     </div>
    <label className="field-label">Note (optional)<textarea rows={3} value={draft.note} onChange={e=>setDraft({...draft,note:e.target.value})} placeholder="Add a note for this day..."/></label>
    <div className="modal-actions">{recordsMap.has(draft.date)&&<button className="btn btn-danger" onClick={deleteDay}><Trash2 size={16}/>Delete</button>}<button className="btn btn-secondary" onClick={()=>setEditing(false)}>Cancel</button><button className="btn btn-primary" onClick={saveDay}><Check size={16}/>Save day</button></div>
@@ -807,9 +939,9 @@ function SelectField({label,value,options,onChange,placeholder="Choose an option
  </div>;
 }
 
-function CoworkerPicker({coworkers,selectedIds,onChange,title="Who worked with you on this shift?"}:{coworkers:AppData["coworkers"];selectedIds:string[];onChange:(ids:string[])=>void;title?:string}){
- return <div className="coworker-picker"><div className="coworker-picker-heading"><span>{title}</span><small>Saved to JSON · Excluded from reports</small></div>
-  {coworkers.length>0?<div className="coworker-options">{coworkers.map(person=>{const selected=selectedIds.includes(person.id);return <button type="button" key={person.id} aria-pressed={selected} className={selected?"coworker-choice selected":"coworker-choice"} onClick={()=>onChange(selected?selectedIds.filter(id=>id!==person.id):[...selectedIds,person.id])}>{selected&&<Check size={14}/>}<span>{person.name}</span></button>;})}</div>:<p className="muted coworker-empty">Add coworker names in Settings first.</p>}
+function CoworkerPicker({coworkers,selectedIds,onChange,title="Who worked with you on this shift?",excludedIds=[]}:{coworkers:AppData["coworkers"];selectedIds:string[];onChange:(ids:string[])=>void;title?:string;excludedIds?:string[]}){
+ return <div className="coworker-picker"><div className="coworker-picker-heading"><span>{title}</span><small>Saved to JSON · Included in Team Reports</small></div>
+  {coworkers.filter(person=>selectedIds.includes(person.id)||!excludedIds.includes(person.id)).length>0?<div className="coworker-options">{coworkers.filter(person=>selectedIds.includes(person.id)||!excludedIds.includes(person.id)).map(person=>{const selected=selectedIds.includes(person.id);return <button type="button" key={person.id} aria-pressed={selected} className={selected?"coworker-choice selected":"coworker-choice"} onClick={()=>onChange(selected?selectedIds.filter(id=>id!==person.id):[...selectedIds,person.id])}>{selected&&<Check size={14}/>}<span>{person.name}</span></button>;})}</div>:<p className="muted coworker-empty">Add coworker names in Settings first.</p>}
  </div>;
 }
 
