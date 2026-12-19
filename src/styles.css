@@ -582,3 +582,16 @@ body{
 .other-shift-summary .other-shift-person{display:flex;align-items:baseline;flex-wrap:wrap;gap:7px}
 .other-shift-summary .other-shift-person-name{font-size:13px;font-weight:800;color:#f3edff;line-height:1.45;overflow-wrap:anywhere}
 .other-shift-summary .other-shift-person-shift{font-size:11px;font-weight:500;color:#a99bdf;line-height:1.4}
+
+
+/* Other-shift team can be recorded for work, off and holiday days. */
+.other-shift-team-editor{display:grid;gap:10px;margin:16px 0 12px;padding:13px;border:1px solid rgba(139,92,246,.24);border-radius:14px;background:rgba(139,92,246,.055)}
+.other-shift-team-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#c9baff}
+.other-shift-team-heading>div{display:grid;gap:3px}
+.other-shift-team-heading b{font-size:12px;color:#eee8ff}
+.other-shift-team-heading small,.other-shift-hint{font-size:10px;color:#9992b8}
+.other-shift-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 38px;gap:8px;align-items:end}
+.other-shift-row .field-label{min-width:0;margin:0}
+.other-shift-remove{margin-bottom:14px}
+.other-shift-add{margin-top:2px}
+@media(max-width:360px){.other-shift-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 34px;gap:5px}}
